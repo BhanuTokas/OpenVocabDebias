@@ -20,6 +20,9 @@
 #             dirs                (no words: R1_DIRS, the round-1 _dirs.npz, row 0)
 #   R1        the round-1 checkpoint folder under checkpoints/ (confirmed_<stem>)
 #   CELEBA_ROOT, SEED (42: the round-1 run read)
+#   SPLIT (train) and CKPT (epoch_01.pt): which errors of the round-1 run.  E.g.
+#             SPLIT=val CKPT=best_pseudo_wga.pt reads the trained model's val
+#             errors; outputs then get a _<split>_<ckpt> suffix
 # Output: results_rounds/celeba_resnet18/<VARIANT>/round2.json (+ _dirs.npz) and
 #   rounds_<VARIANT>.json (round 1 + round 2 accepted pairs)  or
 #   rounds_dirs.npz (round-1 direction, then round 2's made orthogonal to it)
@@ -40,19 +43,24 @@ fi
 : "${VARIANT:?set VARIANT=builtin, captions or dirs}" "${R1:?set R1 to the round-1 checkpoint folder}"
 : "${CELEBA_ROOT:?set CELEBA_ROOT to the directory containing celeba/}"
 SEED=${SEED:-42}
+SPLIT=${SPLIT:-train}
+CKPT=${CKPT:-epoch_01.pt}
 RUN_DIR=$(ls -d "checkpoints/$R1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
-if [ -z "$RUN_DIR" ] || [ ! -f "${RUN_DIR}epoch_01.pt" ]; then
-    echo "no epoch_01.pt of the round-1 run checkpoints/$R1 (seed $SEED)" >&2
+if [ -z "$RUN_DIR" ] || [ ! -f "${RUN_DIR}$CKPT" ]; then
+    echo "no $CKPT of the round-1 run checkpoints/$R1 (seed $SEED)" >&2
     exit 1
 fi
 OUT=results_rounds/celeba_resnet18/$VARIANT
 mkdir -p "$OUT"
-ARGS=(--split train --ckpt epoch_01.pt --prompted none --report_truth
+SUF=
+[ "$SPLIT/$CKPT" = train/epoch_01.pt ] || SUF=_${SPLIT}_${CKPT%.pt}
+NAME=round2$SUF
+ARGS=(--split "$SPLIT" --ckpt "$CKPT" --prompted none --report_truth
       --celeba_root "$CELEBA_ROOT" --num_workers "${SLURM_CPUS_PER_TASK:-8}"
       --target_words blond hair --target_expand wordnet --accept_class 0)
 # its own cache: the cached concept labels must include Young (the discovery
 # scheme cache holds Male only, which made the Young correlation NaN)
-ARGS+=(--clip_cache results_rounds/celeba_resnet18/clip_train_male_young.pt)
+ARGS+=(--clip_cache results_rounds/celeba_resnet18/clip_${SPLIT}_male_young.pt)
 case $VARIANT in
     builtin|captions)
         : "${R1_PROMPTS:?set R1_PROMPTS to the round-1 proposals file}"
@@ -65,30 +73,30 @@ case $VARIANT in
 esac
 RUN="uv run --locked python"
 echo "round 1 run: $RUN_DIR"
-$RUN discover_biases.py "$RUN_DIR" "${ARGS[@]}" --out "$OUT/round2.json"
+$RUN discover_biases.py "$RUN_DIR" "${ARGS[@]}" --out "$OUT/$NAME.json"
 
-$RUN - "$VARIANT" "$OUT" "${R1_PROMPTS:-}" "${R1_DIRS:-}" <<'EOF'
+$RUN - "$VARIANT" "$OUT" "${R1_PROMPTS:-}" "${R1_DIRS:-}" "$NAME" "$SUF" <<'EOF'
 import json, sys
 import numpy as np
-variant, out, r1_prompts, r1_dirs = sys.argv[1:5]
-r2 = json.load(open(f"{out}/round2.json"))
+variant, out, r1_prompts, r1_dirs, name, suf = sys.argv[1:7]
+r2 = json.load(open(f"{out}/{name}.json"))
 acc = [p for p in r2["proposals"] if p["accept"]]
 for p in acc:
     print("round 2 accepted:", p["pos"], "|", p["neg"], " truth", p.get("truth_corr"))
 if variant == "dirs":
     d1 = np.load(r1_dirs)["dirs"][0]
     d1 = d1 / np.linalg.norm(d1)
-    d2 = np.load(f"{out}/round2_dirs.npz")["dirs"][0]
+    d2 = np.load(f"{out}/{name}_dirs.npz")["dirs"][0]
     print(f"cos(round 1, round 2 direction) {float(d1 @ d2):+.3f}")
     d2 = d2 - (d2 @ d1) * d1  # only what round 1 does not already cover
     d2 = d2 / np.linalg.norm(d2)
-    np.savez(f"{out}/rounds_dirs.npz", dirs=np.stack([d1, d2]).astype(np.float32),
+    np.savez(f"{out}/rounds_dirs{suf}.npz", dirs=np.stack([d1, d2]).astype(np.float32),
              classes=np.array([0, 0]))
-    print(f"wrote {out}/rounds_dirs.npz")
+    print(f"wrote {out}/rounds_dirs{suf}.npz")
 else:
     r1 = json.load(open(r1_prompts))
     keep = [p for p in r1["proposals"] if p.get("accept")]
-    note = f"round 1 accepted pairs of {r1_prompts}, then round 2 ({out}/round2.json)"
-    json.dump({"note": note, "proposals": keep + acc}, open(f"{out}/rounds_{variant}.json", "w"), indent=2)
-    print(f"wrote {out}/rounds_{variant}.json")
+    note = f"round 1 accepted pairs of {r1_prompts}, then round 2 ({out}/{name}.json)"
+    json.dump({"note": note, "proposals": keep + acc}, open(f"{out}/rounds_{variant}{suf}.json", "w"), indent=2)
+    print(f"wrote {out}/rounds_{variant}{suf}.json")
 EOF
