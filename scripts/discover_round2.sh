@@ -50,8 +50,9 @@ mkdir -p "$OUT"
 ARGS=(--split train --ckpt epoch_01.pt --prompted none --report_truth
       --celeba_root "$CELEBA_ROOT" --num_workers "${SLURM_CPUS_PER_TASK:-8}"
       --target_words blond hair --target_expand wordnet --accept_class 0)
-[ -f checkpoints_schemes/celeba_resnet18/clip_train.pt ] && \
-    ARGS+=(--clip_cache checkpoints_schemes/celeba_resnet18/clip_train.pt)
+# its own cache: the cached concept labels must include Young (the discovery
+# scheme cache holds Male only, which made the Young correlation NaN)
+ARGS+=(--clip_cache results_rounds/celeba_resnet18/clip_train_male_young.pt)
 case $VARIANT in
     builtin|captions)
         : "${R1_PROMPTS:?set R1_PROMPTS to the round-1 proposals file}"
