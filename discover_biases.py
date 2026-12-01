@@ -113,6 +113,14 @@ def parse_args():
         help="also remove these error directions (a discover_biases.py _dirs.npz)",
     )
     p.add_argument("--remove_rows", type=int, nargs="+", default=None)
+    p.add_argument(
+        "--extra_truth_attrs",
+        nargs="+",
+        default=None,
+        help="CelebA attributes to label the data with besides the run's concept "
+        "(e.g. Young), so --report_truth also correlates with them; use a "
+        "--clip_cache made with the same attributes",
+    )
     p.add_argument("--celeba_root", default=None)
     p.add_argument(
         "--objects", action="store_true", help="add ImageNet classes to the vocabulary"
@@ -253,6 +261,9 @@ def main():
         load_run_cfg(d, SimpleNamespace(**vars(args), dataset="auto"))[:2]
         for d in args.run_dir
     ]
+    if args.extra_truth_attrs:  # label the data with more attributes (analysis only)
+        for c, _ in runs:
+            c.extra_concept_attrs = list(args.extra_truth_attrs)
     cfg, dataset = runs[0]
     if args.split == "val":
         loaders = (

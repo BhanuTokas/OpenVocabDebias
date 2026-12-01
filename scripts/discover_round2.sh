@@ -20,6 +20,8 @@
 #             dirs                (no words: R1_DIRS, the round-1 _dirs.npz, row 0)
 #   R1        the round-1 checkpoint folder under checkpoints/ (confirmed_<stem>)
 #   CELEBA_ROOT, SEED (42: the round-1 run read)
+#   VARIANT=none removes nothing; RUN_DIR (instead of R1) names any run dir
+#   CLUSTERS  up to this many directions per class (analysis only when > 1)
 #   SPLIT (train) and CKPT (epoch_01.pt): which errors of the round-1 run.  E.g.
 #             SPLIT=val CKPT=best_pseudo_wga.pt reads the trained model's val
 #             errors; outputs then get a _<split>_<ckpt> suffix
@@ -40,24 +42,30 @@ if [ ! -f discover_biases.py ]; then
     echo "Submit from the OpenVocabDebias repo root (discover_biases.py not found in $PWD)" >&2
     exit 1
 fi
-: "${VARIANT:?set VARIANT=builtin, captions or dirs}" "${R1:?set R1 to the round-1 checkpoint folder}"
+: "${VARIANT:?set VARIANT=builtin, captions, dirs or none}"
 : "${CELEBA_ROOT:?set CELEBA_ROOT to the directory containing celeba/}"
 SEED=${SEED:-42}
 SPLIT=${SPLIT:-train}
 CKPT=${CKPT:-epoch_01.pt}
-RUN_DIR=$(ls -d "checkpoints/$R1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
-if [ -z "$RUN_DIR" ] || [ ! -f "${RUN_DIR}$CKPT" ]; then
-    echo "no $CKPT of the round-1 run checkpoints/$R1 (seed $SEED)" >&2
+CLUSTERS=${CLUSTERS:-1}
+if [ -z "${RUN_DIR:-}" ]; then
+    : "${R1:?set R1 to the round-1 checkpoint folder (or RUN_DIR to a run directory)}"
+    RUN_DIR=$(ls -d "checkpoints/$R1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+fi
+if [ -z "$RUN_DIR" ] || [ ! -f "${RUN_DIR%/}/$CKPT" ]; then
+    echo "no $CKPT in run ${RUN_DIR:-checkpoints/${R1:-}} (seed $SEED)" >&2
     exit 1
 fi
 OUT=results_rounds/celeba_resnet18/$VARIANT
 mkdir -p "$OUT"
 SUF=
 [ "$SPLIT/$CKPT" = train/epoch_01.pt ] || SUF=_${SPLIT}_${CKPT%.pt}
+[ "$CLUSTERS" -gt 1 ] && SUF=${SUF}_k$CLUSTERS
 NAME=round2$SUF
 ARGS=(--split "$SPLIT" --ckpt "$CKPT" --prompted none --report_truth
       --celeba_root "$CELEBA_ROOT" --num_workers "${SLURM_CPUS_PER_TASK:-8}"
-      --target_words blond hair --target_expand wordnet --accept_class 0)
+      --target_words blond hair --target_expand wordnet --accept_class 0
+      --extra_truth_attrs Young --clusters "$CLUSTERS")
 # its own cache: the cached concept labels must include Young (the discovery
 # scheme cache holds Male only, which made the Young correlation NaN)
 ARGS+=(--clip_cache results_rounds/celeba_resnet18/clip_${SPLIT}_male_young.pt)
@@ -69,11 +77,16 @@ case $VARIANT in
     dirs)
         : "${R1_DIRS:?set R1_DIRS to the round-1 _dirs.npz}"
         ARGS+=(--remove_dirs "$R1_DIRS" --remove_rows 0) ;;
-    *) echo "VARIANT must be builtin, captions or dirs" >&2; exit 1 ;;
+    none) ;;  # nothing removed (e.g. RUN_DIR = the ERM run: round 1 with clusters)
+    *) echo "VARIANT must be builtin, captions, dirs or none" >&2; exit 1 ;;
 esac
 RUN="uv run --locked python"
 echo "round 1 run: $RUN_DIR"
 $RUN discover_biases.py "$RUN_DIR" "${ARGS[@]}" --out "$OUT/$NAME.json"
+if [ "$VARIANT" = none ] || [ "$CLUSTERS" -gt 1 ]; then
+    echo "analysis only (VARIANT=none or CLUSTERS>1): no combined concept file"
+    exit 0
+fi
 
 $RUN - "$VARIANT" "$OUT" "${R1_PROMPTS:-}" "${R1_DIRS:-}" "$NAME" "$SUF" <<'EOF'
 import json, sys
