@@ -68,6 +68,8 @@ from clip_debias.discovery import (
     cluster_error_directions,
     direction_scores,
     encode_vocab,
+    load_direction_file,
+    load_prompt_file,
     name_by_cosine,
     remove_class_direction,
     load_vocabulary,
@@ -99,6 +101,18 @@ def parse_args():
         choices=["config", "none"],
         help="Remove the concepts the run was prompted with (config) or nothing",
     )
+    p.add_argument(
+        "--remove_prompts",
+        default=None,
+        help="also remove the accepted pairs of this proposals file (e.g. the "
+        "previous round's discoveries), so only what they miss is named",
+    )
+    p.add_argument(
+        "--remove_dirs",
+        default=None,
+        help="also remove these error directions (a discover_biases.py _dirs.npz)",
+    )
+    p.add_argument("--remove_rows", type=int, nargs="+", default=None)
     p.add_argument("--celeba_root", default=None)
     p.add_argument(
         "--objects", action="store_true", help="add ImageNet classes to the vocabulary"
@@ -303,12 +317,18 @@ def main():
             torch.save((v, labels, c_true), args.clip_cache)
     y_all = labels.numpy().astype(int)
     pairs = prompted_pairs(cfg, dataset) if args.prompted == "config" else []
+    if args.remove_prompts:
+        pairs = pairs + load_prompt_file(args.remove_prompts)
     S = (
         compute_multi_concept_subspace(oracle, pairs, k=cfg.concept_subspace_k)
         if pairs
         else None
     )
-    if pairs:
+    if args.remove_dirs:
+        d = load_direction_file(args.remove_dirs, args.remove_rows)
+        S = d if S is None else torch.linalg.qr(torch.cat([S.float().cpu(), d]).T)[0].T
+        print(f"  + {len(d)} direction(s) to remove from {args.remove_dirs}")
+    if S is not None:
         print(f"  removing {len(pairs)} prompted concept(s), subspace {tuple(S.shape)}")
 
     dirs, classes, cluster_ids, sizes = cluster_error_directions(
