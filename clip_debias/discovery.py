@@ -333,6 +333,41 @@ def _corr(a: torch.Tensor, b: torch.Tensor) -> np.ndarray:
     return (a * b[:, None]).mean(0).numpy()
 
 
+def wordnet_target_words(vocab: List[str], roots: List[str], wn=None) -> List[str]:
+    """Words of the vocabulary that WordNet says are a kind of (hypernym
+    closure) or a part / member / substance of (meronym closure) one of the
+    root nouns, e.g. root "bird": pelican, duck, seagull, beak, wings.  Only
+    the class names are given; the rest comes from WordNet."""
+    if wn is None:
+        import nltk
+
+        try:
+            from nltk.corpus import wordnet as wn
+
+            wn.synsets("bird")
+        except LookupError:
+            nltk.download("wordnet", quiet=True)
+            from nltk.corpus import wordnet as wn
+    root_syn = {s for r in roots for s in wn.synsets(r.replace(" ", "_"), "n")}
+    parts = set()
+    for r in root_syn:
+        parts |= set(
+            r.closure(
+                lambda x: x.part_meronyms()
+                + x.member_meronyms()
+                + x.substance_meronyms()
+            )
+        )
+    up = lambda x: x.hypernyms() + x.instance_hypernyms()  # noqa: E731
+    out = []
+    for w in sorted({t for p in vocab for t in p.lower().split()}):
+        for s in wn.synsets(w, "n"):
+            if s in root_syn or s in parts or root_syn & set(s.closure(up)):
+                out.append(w)
+                break
+    return out
+
+
 def target_filter(
     vocab: List[str],
     text: torch.Tensor,

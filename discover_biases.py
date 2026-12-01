@@ -74,6 +74,7 @@ from clip_debias.discovery import (
     name_scores,
     target_filter,
     vocabulary,
+    wordnet_target_words,
 )
 from clip_debias.evaluate import extract_features
 from clip_debias.models import build_model
@@ -136,6 +137,13 @@ def parse_args():
         default=[],
         help="drop vocabulary phrases with a word starting with one of these "
         "(the class names, e.g. bird / blond hair) before naming",
+    )
+    p.add_argument(
+        "--target_expand",
+        default="none",
+        choices=["none", "wordnet"],
+        help="wordnet: also drop vocabulary words that WordNet says are a kind "
+        "or a part of a --target_words noun (bird -> pelican, duck, beak, wings)",
     )
     p.add_argument(
         "--target_filter",
@@ -318,14 +326,19 @@ def main():
         else vocabulary(objects=args.objects)
     )
     print(f"  vocabulary: {len(vocab)} phrases")
+    target_words = list(args.target_words)
+    if args.target_expand == "wordnet":
+        found = wordnet_target_words(vocab, args.target_words)
+        print(f"  WordNet words under {args.target_words}: {found}")
+        target_words += [w for w in found if w not in target_words]
     text = encode_vocab(oracle, vocab)
     v_mean = v.float().mean(0)
     proposals = []
     for j, k in enumerate(classes):
         keep, dropped = None, []
-        if args.target_words or args.target_filter:
+        if target_words or args.target_filter:
             keep, dropped = target_filter(
-                vocab, text, v, z[:, j], y_all, args.target_words, args.target_filter
+                vocab, text, v, z[:, j], y_all, target_words, args.target_filter
             )
         pos, neg = name_scores(
             oracle, vocab, v, z[:, j], n=args.n_phrases, text=text, keep=keep

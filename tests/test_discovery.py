@@ -17,6 +17,7 @@ from clip_debias.discovery import (
     name_by_cosine,
     remove_class_direction,
     target_filter,
+    wordnet_target_words,
     load_vocabulary,
     residual_scores,
 )
@@ -204,3 +205,21 @@ def test_direction_codes_split_on_the_planted_bias(tmp_path):
     side = (v @ b > 0).long()
     agree = (((code >> 1) & 1) == side).float().mean()
     assert max(agree, 1 - agree) > 0.9
+
+
+def test_wordnet_target_words_finds_kinds_and_parts_of_the_class():
+    import pytest
+
+    nltk = pytest.importorskip("nltk")
+    try:
+        from nltk.corpus import wordnet as wn
+
+        wn.synsets("bird")
+    except LookupError:
+        if not nltk.download("wordnet", quiet=True):
+            pytest.skip("WordNet not available")
+        from nltk.corpus import wordnet as wn
+    vocab = ["white pelican", "duck swimming", "long beak", "forest", "ocean", "boat"]
+    found = wordnet_target_words(vocab, ["bird"], wn=wn)
+    assert {"pelican", "duck", "beak"} <= set(found)
+    assert not {"forest", "ocean", "boat"} & set(found)
