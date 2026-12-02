@@ -426,13 +426,17 @@ def name_by_cosine(
     d: torch.Tensor,
     n: int = 5,
     center: bool = True,
+    keep: np.ndarray | None = None,
 ) -> Tuple[List[Tuple[str, float]], List[Tuple[str, float]]]:
     """Retrieval naming (as in DrawTheName): phrases whose text embedding has
     the highest and lowest cosine with the direction d, after mean-centring the
-    vocabulary's embeddings unless center=False."""
+    vocabulary's embeddings unless center=False; only phrases with keep True
+    (default all) are ranked."""
     t = F.normalize(text - text.mean(0) if center else text, dim=-1)
     c = (t @ F.normalize(d.float(), dim=0)).numpy()
     order = np.argsort(-c)
+    if keep is not None:
+        order = order[np.asarray(keep, bool)[order]]
     pos = [(vocab[i], float(c[i])) for i in order[:n]]
     neg = [(vocab[i], float(c[i])) for i in order[::-1][:n]]
     return pos, neg

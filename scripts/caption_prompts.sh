@@ -30,6 +30,8 @@
 #   DATASET wb | celeba,  BACKBONE (resnet18),  CELEBA_ROOT for celeba
 #   SEED (42), ROOT of the main ERM runs (main),  TARGET_WORDS overrides the list
 #   VOCAB_SRC captions (default) | builtin: the built-in phrase list instead
+#   NAMING    corr (default) | cosine (text-cosine retrieval); when set, the
+#             output name gets _<NAMING> before _most
 # Output: results_captions/<tag>/<VOCAB_SRC>_<tag>_ep1_seed<SEED>_<FILTER>_most.json
 #         (FILTER=partial: no _<FILTER>).  Files without _most are older runs
 #         that accepted class 0 by hand; on CelebA that is also the class with
@@ -101,4 +103,5 @@ uv run --locked python discover_biases.py "$ERM" --ckpt epoch_01.pt --split trai
     --prompted none --report_truth "${DATA_ARGS[@]}" "${CACHE[@]}" \
     --num_workers "${SLURM_CPUS_PER_TASK:-8}" "${VOCAB_ARGS[@]}" \
     --target_words "${WORDS_A[@]}" "${EXTRA[@]}" --accept_most_errors \
-    --out "results_captions/${TAG}/${PREFIX}_${TAG}_ep1_seed${SEED}${SUFFIX}_most.json"
+    --naming "${NAMING:-corr}" \
+    --out "results_captions/${TAG}/${PREFIX}_${TAG}_ep1_seed${SEED}${SUFFIX}${NAMING:+_$NAMING}_most.json"

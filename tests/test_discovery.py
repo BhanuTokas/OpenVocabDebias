@@ -151,6 +151,18 @@ def test_remove_class_direction_is_orthogonal_to_the_class_difference():
     assert torch.allclose(out.norm(dim=1), torch.ones(len(out)))
 
 
+def test_name_by_cosine_keep_mask():
+    text = torch.eye(4)
+    d = torch.tensor([1.0, 0.5, 0.0, 0.0])
+    vocab = ["a", "b", "c", "d"]
+    pos, _ = name_by_cosine(vocab, text, d, n=1, center=False)
+    assert pos[0][0] == "a"
+    pos, _ = name_by_cosine(
+        vocab, text, d, n=1, center=False, keep=np.array([0, 1, 1, 1])
+    )
+    assert pos[0][0] == "b"
+
+
 def test_name_by_cosine_ranks_by_text_similarity():
     text = torch.eye(3)
     pos, neg = name_by_cosine(

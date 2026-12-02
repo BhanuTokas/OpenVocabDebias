@@ -189,6 +189,14 @@ def parse_args():
         "(the class, or cluster, the model gets wrong most often): a rule fixed "
         "before seeing the names, for runs without a manual review",
     )
+    p.add_argument(
+        "--naming",
+        choices=["corr", "cosine"],
+        default="corr",
+        help="corr: phrases whose zero-shot image scores correlate with the "
+        "direction's score; cosine: text-cosine retrieval with the direction "
+        "itself (DrawTheName style, centred vocabulary)",
+    )
     p.add_argument("--n_phrases", type=int, default=5)
     p.add_argument("--out", default="proposals.json")
     p.add_argument("--report_truth", action="store_true")
@@ -378,9 +386,12 @@ def main():
             keep, dropped = target_filter(
                 vocab, text, v, z[:, j], y_all, target_words, args.target_filter
             )
-        pos, neg = name_scores(
-            oracle, vocab, v, z[:, j], n=args.n_phrases, text=text, keep=keep
-        )
+        if args.naming == "cosine":
+            pos, neg = name_by_cosine(vocab, text, dirs[j], args.n_phrases, True, keep)
+        else:
+            pos, neg = name_scores(
+                oracle, vocab, v, z[:, j], n=args.n_phrases, text=text, keep=keep
+            )
         entry = dict(
             name=f"discovered_class{k}"
             + (f"_c{cluster_ids[j]}" if args.clusters > 1 else ""),
