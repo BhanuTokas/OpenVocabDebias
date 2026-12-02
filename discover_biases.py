@@ -182,6 +182,13 @@ def parse_args():
         help='mark the proposals of these classes "accept": true (for runs '
         "trained straight from the file without a manual review)",
     )
+    p.add_argument(
+        "--accept_most_errors",
+        action="store_true",
+        help='mark "accept": true on the proposal with the most errors behind it '
+        "(the class, or cluster, the model gets wrong most often): a rule fixed "
+        "before seeing the names, for runs without a manual review",
+    )
     p.add_argument("--n_phrases", type=int, default=5)
     p.add_argument("--out", default="proposals.json")
     p.add_argument("--report_truth", action="store_true")
@@ -449,6 +456,14 @@ def main():
                     args,
                 )
         proposals.append(entry)
+
+    if args.accept_most_errors and proposals:
+        top = max(proposals, key=lambda e: e["n_errors"])  # first on ties
+        top["accept"] = True
+        print(
+            f"\n  accepted (most errors): {top['name']}, {top['n_errors']} errors"
+            f" (others: {[e['n_errors'] for e in proposals if e is not top]})"
+        )
 
     out = dict(
         run_dir=args.run_dir if len(args.run_dir) > 1 else args.run_dir[0],

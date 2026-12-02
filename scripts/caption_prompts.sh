@@ -12,8 +12,8 @@
 # Prompts named from the BLIP-2 caption vocabulary (scripts/caption_vocab.sh)
 # instead of the built-in list, for training with scripts/train_confirmed.sh.
 # Same errors as prompts/{wb,celeba}_ep1_train_seed42.json: the main ERM run's
-# epoch_01.pt on all of train, nothing prompted removed, the class-0 direction
-# accepted.  Captions name the target freely, so a target filter runs first
+# epoch_01.pt on all of train, nothing prompted removed, and the direction of
+# the class with the most errors accepted (--accept_most_errors; no review).  Captions name the target freely, so a target filter runs first
 # (phrases with a class word are dropped):
 #   FILTER=wordnet  (default) the class words are the class names (wb "bird",
 #                   celeba "blond hair") plus the caption words WordNet puts
@@ -90,5 +90,5 @@ esac
 uv run --locked python discover_biases.py "$ERM" --ckpt epoch_01.pt --split train \
     --prompted none --report_truth "${DATA_ARGS[@]}" "${CACHE[@]}" \
     --num_workers "${SLURM_CPUS_PER_TASK:-8}" --vocab_file "$VOCAB" \
-    --target_words "${WORDS_A[@]}" "${EXTRA[@]}" --accept_class 0 \
+    --target_words "${WORDS_A[@]}" "${EXTRA[@]}" --accept_most_errors \
     --out "results_captions/${TAG}/captions_${TAG}_ep1_seed${SEED}${SUFFIX}.json"

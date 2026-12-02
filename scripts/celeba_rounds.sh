@@ -29,8 +29,10 @@ for V in ${VARIANTS:-builtin captions dirs}; do
                   R1=confirmed_$(basename "$P" .json)_pa-none_ev-Young
                   NEXT="PROMPTS=$R2/captions/rounds_captions.json" ;;
         dirs)     D=results_cf/celeba_resnet18/erm_ep1_train_dirs.npz
-                  R1_ENV="DIR_CONCEPTS=$D,DIR_ROWS=0"; R2_ENV="R1_DIRS=$D"
-                  R1=confirmed_dirs-$(basename "$D" .npz)_dc-r0_pa-none_ev-Young
+                  # the direction with the most errors behind it (as --accept_most_errors)
+                  ROW=$(uv run --locked python -c "import numpy as np, sys; print(int(np.argmax(np.load(sys.argv[1])['n_errors'])))" "$D")
+                  R1_ENV="DIR_CONCEPTS=$D,DIR_ROWS=$ROW"; R2_ENV="R1_DIRS=$D,R1_ROW=$ROW"
+                  R1=confirmed_dirs-$(basename "$D" .npz)_dc-r${ROW}_pa-none_ev-Young
                   NEXT="DIR_CONCEPTS=$R2/dirs/rounds_dirs.npz" ;;
         *) echo "unknown variant $V" >&2; exit 1 ;;
     esac
