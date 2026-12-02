@@ -29,14 +29,17 @@
 #
 #   DATASET wb | celeba,  BACKBONE (resnet18),  CELEBA_ROOT for celeba
 #   SEED (42), ROOT of the main ERM runs (main),  TARGET_WORDS overrides the list
-# Output: results_captions/<tag>/captions_<tag>_ep1_seed<SEED>_<FILTER>.json
-#         (FILTER=partial: no suffix)
+#   VOCAB_SRC captions (default) | builtin: the built-in phrase list instead
+# Output: results_captions/<tag>/<VOCAB_SRC>_<tag>_ep1_seed<SEED>_<FILTER>_most.json
+#         (FILTER=partial: no _<FILTER>).  Files without _most are older runs
+#         that accepted class 0 by hand; on CelebA that is also the class with
+#         the most errors, on Waterbirds it is not (19 vs 113 errors).
 #
 # Submit from the repo root, then train on it once it exists:
 #   mkdir -p logs
 #   J=$(sbatch --parsable --export=ALL,DATASET=wb scripts/caption_prompts.sh)
 #   sbatch --dependency=afterok:$J --export=ALL,DATASET=wb,\
-#       PROMPTS=results_captions/wb_resnet18/captions_wb_resnet18_ep1_seed42_wordnet.json \
+#       PROMPTS=results_captions/wb_resnet18/captions_wb_resnet18_ep1_seed42_wordnet_most.json \
 #       scripts/train_confirmed.sh
 
 module purge
@@ -71,8 +74,15 @@ else
     echo "DATASET must be wb or celeba" >&2
     exit 1
 fi
-VOCAB=results_captions/${TAG}/vocab.txt
-[ -f "$VOCAB" ] || { echo "no $VOCAB: run scripts/caption_vocab.sh first" >&2; exit 1; }
+VOCAB_ARGS=()
+PREFIX=captions
+if [ "${VOCAB_SRC:-captions}" = builtin ]; then
+    PREFIX=builtin   # the built-in phrase list, same filter and acceptance rule
+else
+    VOCAB=results_captions/${TAG}/vocab.txt
+    [ -f "$VOCAB" ] || { echo "no $VOCAB: run scripts/caption_vocab.sh first" >&2; exit 1; }
+    VOCAB_ARGS=(--vocab_file "$VOCAB")
+fi
 ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
 if [ -z "$ERM" ] || [ ! -f "${ERM}epoch_01.pt" ]; then
     echo "no epoch_01.pt of the main ERM run (seed $SEED) for $TAG" >&2
@@ -89,6 +99,6 @@ case $FILTER in
 esac
 uv run --locked python discover_biases.py "$ERM" --ckpt epoch_01.pt --split train \
     --prompted none --report_truth "${DATA_ARGS[@]}" "${CACHE[@]}" \
-    --num_workers "${SLURM_CPUS_PER_TASK:-8}" --vocab_file "$VOCAB" \
+    --num_workers "${SLURM_CPUS_PER_TASK:-8}" "${VOCAB_ARGS[@]}" \
     --target_words "${WORDS_A[@]}" "${EXTRA[@]}" --accept_most_errors \
-    --out "results_captions/${TAG}/captions_${TAG}_ep1_seed${SEED}${SUFFIX}.json"
+    --out "results_captions/${TAG}/${PREFIX}_${TAG}_ep1_seed${SEED}${SUFFIX}_most.json"
