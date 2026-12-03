@@ -159,8 +159,9 @@ def load_run_cfg(run_dir: str, args) -> Tuple[DebiasingConfig, str, str]:
 
     if args.celeba_root is not None:
         cfg.celeba_root = args.celeba_root
-    if args.extra_concept_attrs is not None and dataset == "celeba":
-        cfg.extra_concept_attrs = list(args.extra_concept_attrs)
+    extra = getattr(args, "extra_concept_attrs", None)  # other callers lack it
+    if extra is not None and dataset == "celeba":
+        cfg.extra_concept_attrs = list(extra)
     cfg.device = "cuda" if torch.cuda.is_available() else "cpu"
     cfg.amp = not args.no_amp
     cfg.batch_size = args.batch_size
