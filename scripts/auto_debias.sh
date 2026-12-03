@@ -78,6 +78,20 @@ else
     echo "3 discovery: job $J -> $PROMPTS"
 fi
 
-# 4  training (3 seeds) and test evaluation
-J=$(sbatch --parsable $(after "$J") --export="$TRAIN_ENV,PROMPTS=$PROMPTS" scripts/train_confirmed.sh)
-echo "4 training: job $J (array of 3 seeds), stem confirmed_$STEM"
+# 4  training (3 seeds) and test evaluation; FORCE=1 retrains finished seeds
+if [ "$DATASET" = wb ]; then
+    RES=results_waterbirds/confirmed_$STEM
+else
+    RES=results/confirmed_${STEM}_pa-none_ev-${CELEBA_EVAL_ATTRS-Young}
+    RES=${RES%_ev-}  # train_confirmed.sh adds no _ev- when nothing extra is evaluated
+fi
+DONE=0
+for s in 42 123 456; do
+    grep -qs best_pseudo_wga.pt "$RES/seed_$s/eval_summary.csv" && DONE=$((DONE + 1))
+done
+if [ "$DONE" = 3 ] && [ "${FORCE:-0}" != 1 ]; then
+    echo "4 training: all 3 seeds already in $RES (FORCE=1 to retrain)"
+else
+    J=$(sbatch --parsable $(after "$J") --export="$TRAIN_ENV,PROMPTS=$PROMPTS" scripts/train_confirmed.sh)
+    echo "4 training: job $J (array of 3 seeds) -> $RES"
+fi
