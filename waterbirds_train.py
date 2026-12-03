@@ -36,6 +36,7 @@ from clip_debias.clip_oracle import (
     compute_multi_concept_subspace,
     embed_dataset,
     fit_leace_eraser,
+    fit_zeroshot_cutoff,
     fit_zeroshot_cutoffs,
     whitened_concept_scores,
     zeroshot_concept_codes,
@@ -57,7 +58,16 @@ from clip_debias.config import (
 from clip_debias.evaluate import run_evaluation
 from clip_debias.models import build_model
 from clip_debias.results_io import append_result
-from clip_debias.discovery import load_core_dirs, load_prompt_file, prompt_directions
+from clip_debias.discovery import (
+    check_direction_flags,
+    combine_subspaces,
+    load_core_dirs,
+    load_prompt_file,
+    prompt_directions,
+    direction_codes,
+    load_direction_file,
+    load_direction_rows,
+)
 from clip_debias.baselines import (
     add_baseline_args,
     apply_baseline_args,
@@ -346,6 +356,38 @@ def parse_args():
         "Adds an '_xp-<file stem>' suffix.",
     )
     parser.add_argument(
+        "--decor_dirs",
+        default=None,
+        help="error directions from discover_biases.py (<out>_dirs.npz) for the "
+        "decorrelation term: the whitened concept scores come from them instead "
+        "of (replace) or as well as (add) the prompt subspace.  Pseudo-groups "
+        "still come from the prompts.  Adds '_dd<mode>-<file stem>'.",
+    )
+    parser.add_argument(
+        "--decor_rows",
+        type=int,
+        nargs="+",
+        default=None,
+        help="rows of --decor_dirs to use (default: all)",
+    )
+    parser.add_argument("--decor_mode", default="replace", choices=["replace", "add"])
+    parser.add_argument(
+        "--dir_concepts",
+        default=None,
+        help="error directions from discover_biases.py (<out>_dirs.npz) used as "
+        "concepts in place of named prompts: each is added to the decorrelation "
+        "subspace, and its CLIP projection, cut where a 2-component mixture "
+        "fitted on train splits it, is a pseudo-concept bit.  Adds "
+        "'_dc-<file stem>'.",
+    )
+    parser.add_argument(
+        "--dir_rows",
+        type=int,
+        nargs="+",
+        default=None,
+        help="rows of --dir_concepts to use (default: all)",
+    )
+    parser.add_argument(
         "--core_dirs",
         default=None,
         help="JSON file from discover_core.py: its accepted core directions are "
@@ -384,6 +426,7 @@ def parse_args():
 
 def main():
     args = parse_args()
+    check_direction_flags(args)  # fail before any data or CLIP work
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device: {device}")
     if device == "cuda":
@@ -429,19 +472,42 @@ def main():
     if args.extra_prompts:
         prompt_pairs = prompt_pairs + load_prompt_file(args.extra_prompts)
         print(f"  + confirmed prompt pairs from {args.extra_prompts}")
-    if not prompt_pairs:
-        raise SystemExit("--prompts none needs --extra_prompts")
+    if not prompt_pairs and not args.dir_concepts:
+        raise SystemExit("--prompts none needs --extra_prompts or --dir_concepts")
     for pos, neg in prompt_pairs:
         print(f"  pos: {pos}")
         print(f"  neg: {neg}")
-    prompts_pos, prompts_neg = prompt_pairs[0]
+    prompts_pos, prompts_neg = prompt_pairs[0] if prompt_pairs else ([], [])
     custom_pairs = args.prompts == "none" or bool(args.extra_prompts)
 
     print(f"Computing concept subspace (k={args.concept_subspace_k}) …")
-    subspace = compute_multi_concept_subspace(
-        oracle, prompt_pairs, k=args.concept_subspace_k
+    subspace = (
+        compute_multi_concept_subspace(oracle, prompt_pairs, k=args.concept_subspace_k)
+        if prompt_pairs
+        else None
     )
+    dir_c = dir_cuts = None
+    if args.dir_concepts:
+        dir_c = load_direction_rows(args.dir_concepts, args.dir_rows)
+        print(
+            f"  + {len(dir_c)} error direction(s) as concepts from {args.dir_concepts}"
+        )
+    dd = (
+        load_direction_file(args.decor_dirs, args.decor_rows)
+        if args.decor_dirs
+        else None
+    )
+    subspace = combine_subspaces(subspace, dir_c, dd, args.decor_mode)
+    if dd is not None:
+        print(f"  decorrelation subspace from {args.decor_dirs} ({args.decor_mode})")
     print(f"  subspace shape: {tuple(subspace.shape)}")
+
+    def concept_codes(v):
+        """Pseudo-concept code: prompted attributes, then the direction bits."""
+        c = zeroshot_concept_codes(oracle, prompt_pairs, v, cutoffs)
+        if dir_c is not None:
+            c = c + direction_codes(dir_c, v, dir_cuts, shift=len(prompt_pairs))
+        return c
 
     # ── Val pseudo-labels: label-free checkpoint selection (best_pseudo_wga.pt) ─
     print("\nEmbedding the val split with CLIP …")
@@ -487,10 +553,13 @@ def main():
         if args.zs_cutoff == "gmm":
             cutoffs = fit_zeroshot_cutoffs(oracle, prompt_pairs, v_tr)
             print(f"  fitted zero-shot cutoffs (unlabeled train): {cutoffs}")
+        if dir_c is not None:
+            dir_cuts = [fit_zeroshot_cutoff(v_tr.float().cpu() @ d) for d in dir_c]
+            print(f"  fitted direction cutoffs (unlabeled train): {dir_cuts}")
         if need_eraser:
             fit_w = None
             if args.eraser_fit == "balanced":
-                c_fit = zeroshot_concept_codes(oracle, prompt_pairs, v_tr, cutoffs)
+                c_fit = concept_codes(v_tr)
                 fit_w = group_weights(y_tr, c_fit)
             eraser = fit_leace_eraser(v_tr, subspace, weights=fit_w)
             if core_file:
@@ -508,7 +577,7 @@ def main():
                 f"({args.eraser_fit})"
             )
         if args.group_reweight == "pseudo" or args.group_dro == "pseudo":
-            c_hat = zeroshot_concept_codes(oracle, prompt_pairs, v_tr, cutoffs)
+            c_hat = concept_codes(v_tr)
             print(
                 "  zero-shot concept accuracy on train (reported only, not used): "
                 f"{(c_hat == c_tr).float().mean():.4f}"
@@ -524,7 +593,11 @@ def main():
     if args.error_set:
         train_weights = error_set_weights(args.error_set, args.upweight)
 
-    val_pseudo = zeroshot_concept_codes(oracle, prompt_pairs, v_va, cutoffs)
+    if dir_c is not None and dir_cuts is None:
+        raise SystemExit(
+            "--dir_concepts needs the train CLIP pass (e.g. --group_reweight pseudo)"
+        )
+    val_pseudo = concept_codes(v_va)
     print(
         "  zero-shot concept accuracy on val (reported only, not used): "
         f"{(val_pseudo == c_va).float().mean():.4f}"
@@ -565,6 +638,10 @@ def main():
                 cfg.prompt_pairs = [[list(p), list(n)] for p, n in prompt_pairs]
             if args.extra_prompts:
                 cfg.run_name += "_xp-" + Path(args.extra_prompts).stem
+            if args.decor_dirs:
+                cfg.run_name += f"_dd{args.decor_mode}-" + Path(args.decor_dirs).stem
+            if args.dir_concepts:
+                cfg.run_name += "_dc-" + Path(args.dir_concepts).stem
             if args.prompts != "words":
                 cfg.run_name += f"_p{args.prompts}"
             if args.clip_model != DebiasingConfig.clip_model:

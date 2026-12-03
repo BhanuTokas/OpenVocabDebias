@@ -15,6 +15,11 @@
 # same recipe as everywhere else: whitened repulse λ10 + grw_pseudo, ResNet-18,
 # one seed per array task.
 #
+# Recommended (automatic discovery, scripts/auto_debias.sh does this):
+#   PROMPTS=results_captions/<tag>/captions_<tag>_ep1_seed42_wordnet_most.json,
+#   and for CelebA CELEBA_PROMPTED=none CELEBA_EVAL_ATTRS=Young (the default
+#   CELEBA_PROMPTED=Young is an older experiment that hand-prompts Young).
+#
 #   DATASET=wb      no hand-written prompts at all (--prompts none): the
 #                   confirmed pairs replace the place prompts.
 #                   Reference: hand-written sentences 0.859, words 0.835.
@@ -24,6 +29,20 @@
 #                   scripts/celeba_young_only.sh.
 #
 # PROMPTS  the reviewed proposals file (required)
+# DECOR_DIRS  optional discover_biases.py <out>_dirs.npz: the decorrelation term
+#          uses these error directions (DECOR_MODE replace, the default) or the
+#          prompt subspace plus them (add); DECOR_ROWS picks rows (e.g. "0").
+#          Pseudo-groups still come from PROMPTS.  Runs go to their own folder.
+# DIR_CONCEPTS  optional discover_biases.py <out>_dirs.npz instead of PROMPTS: the
+#          error directions themselves are the concepts, no words at all (the
+#          decorrelation subspace and the pseudo-groups, from the CLIP projection
+#          cut by a mixture fitted on train); DIR_ROWS picks rows (e.g. "0").
+# CELEBA_PROMPTED  CelebA library prompts trained alongside PROMPTS (default
+#          "Young"; "none" (or "") = the discovered pairs only, evaluated over the 4
+#          Blond x Male groups like the main table).  Runs go to their own folder.
+# CELEBA_EVAL_ATTRS  true attributes evaluated besides Male (default: the
+#          prompted ones); CELEBA_PROMPTED=none CELEBA_EVAL_ATTRS=Young trains
+#          with nothing hand-prompted and still reports the 8 groups.
 #
 # Submit from the repo root:
 #   mkdir -p logs
@@ -43,8 +62,11 @@ if [ ! -f discover_biases.py ]; then
     exit 1
 fi
 : "${DATASET:?set DATASET=wb or DATASET=celeba}"
-: "${PROMPTS:?set PROMPTS to the reviewed proposals file}"
-if ! grep -q '"accept": true' "$PROMPTS"; then
+if [ -z "${PROMPTS:-}" ] && [ -z "${DIR_CONCEPTS:-}" ]; then
+    echo "set PROMPTS to the reviewed proposals file (or DIR_CONCEPTS to a _dirs.npz)" >&2
+    exit 1
+fi
+if [ -n "${PROMPTS:-}" ] && ! grep -q '"accept": true' "$PROMPTS"; then
     echo "No accepted proposals in $PROMPTS: review it and set \"accept\": true first" >&2
     exit 1
 fi
@@ -52,9 +74,26 @@ fi
 read -ra SEEDS <<< "${SEEDS:-42 123 456}"   # override, e.g. SEEDS="789 1011" with --array=0-1
 SEED=${SEEDS[$SLURM_ARRAY_TASK_ID]}
 WORKERS=${SLURM_CPUS_PER_TASK:-8}
-STEM=$(basename "$PROMPTS" .json)
+CONCEPTS=()
+if [ -n "${PROMPTS:-}" ]; then
+    STEM=$(basename "$PROMPTS" .json)
+    CONCEPTS=(--extra_prompts "$PROMPTS")
+else
+    STEM=dirs-$(basename "$DIR_CONCEPTS" .npz)
+fi
+if [ -n "${DIR_CONCEPTS:-}" ]; then
+    CONCEPTS+=(--dir_concepts "$DIR_CONCEPTS")
+    [ -n "${DIR_ROWS:-}" ] && CONCEPTS+=(--dir_rows $DIR_ROWS)
+    STEM=${STEM}_dc${DIR_ROWS:+-r${DIR_ROWS// /}}
+fi
+DECOR=()
+if [ -n "${DECOR_DIRS:-}" ]; then
+    DECOR=(--decor_dirs "$DECOR_DIRS" --decor_mode "${DECOR_MODE:-replace}")
+    [ -n "${DECOR_ROWS:-}" ] && DECOR+=(--decor_rows $DECOR_ROWS)
+    STEM=${STEM}_dd${DECOR_MODE:-replace}${DECOR_ROWS:+-r${DECOR_ROWS// /}}
+fi
 RECIPE=(--runs repulse_only --repulse whitened --lambda_repulse 10 --group_reweight pseudo
-        --no_lambda_schedules --seeds "$SEED" --extra_prompts "$PROMPTS")
+        --no_lambda_schedules --seeds "$SEED" "${CONCEPTS[@]}" "${DECOR[@]}")
 
 RUN="uv run --locked python"
 $RUN -c "import numpy, torch, sys; print(sys.executable); print('numpy', numpy.__version__); print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"
@@ -67,10 +106,20 @@ if [ "$DATASET" = wb ]; then
     $RUN eval_checkpoints.py "$CKPT_DIR"/*/seed_"$SEED" --out "$RESULTS_DIR/eval_summary.csv"
 elif [ "$DATASET" = celeba ]; then
     : "${CELEBA_ROOT:?set CELEBA_ROOT to the directory containing celeba/ when submitting}"
+    PROMPTED=${CELEBA_PROMPTED-Young}
+    [ "$PROMPTED" = none ] && PROMPTED=""
+    EVAL=${CELEBA_EVAL_ATTRS-$PROMPTED}   # true attributes evaluated besides Male
+    if [ -n "$EVAL" ]; then
+        ATTRS=(--extra_concept_attrs $EVAL --prompt_attrs $PROMPTED)
+    else
+        ATTRS=(--prompt_attrs $PROMPTED)
+    fi
+    [ "$PROMPTED" = Young ] || STEM=${STEM}_pa-${PROMPTED:-none}
+    [ "$EVAL" = "$PROMPTED" ] || STEM=${STEM}_ev-${EVAL:-none}
     CKPT_DIR=./checkpoints/confirmed_${STEM}
     RESULTS_DIR=./results/confirmed_${STEM}/seed_${SEED}
     $RUN train.py "${RECIPE[@]}" --celeba_root "$CELEBA_ROOT" --target_attr Blond_Hair \
-        --concept_attr Male --extra_concept_attrs Young --prompt_attrs Young \
+        --concept_attr Male "${ATTRS[@]}" \
         --epochs 10 --batch_size 128 --concept_subspace_k 9 --num_workers "$WORKERS" \
         --checkpoint_dir "$CKPT_DIR" --results_dir "$RESULTS_DIR"
     $RUN eval_checkpoints.py "$CKPT_DIR"/*/seed_"$SEED" --celeba_root "$CELEBA_ROOT" \

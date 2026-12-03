@@ -182,6 +182,15 @@ def vocabulary(objects: bool = False) -> List[str]:
     return list(dict.fromkeys(vocab))
 
 
+def load_vocabulary(paths: List[str]) -> List[str]:
+    """Union of one-phrase-per-line files, in order, without repeats."""
+    phrases: List[str] = []
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            phrases += [line.strip() for line in f if line.strip()]
+    return list(dict.fromkeys(phrases))
+
+
 def as_prompt(phrase: str) -> str:
     return (
         phrase if phrase.startswith(("a ", "an ", "the ")) else f"a photo of {phrase}"
@@ -203,6 +212,129 @@ def error_directions(
     if not dirs:
         raise SystemExit(f"no class has {min_errors} errors and {min_errors} correct")
     return F.normalize(torch.stack(dirs).float(), dim=-1), classes
+
+
+def cluster_error_directions(
+    v: torch.Tensor,
+    y: np.ndarray,
+    err: np.ndarray,
+    max_k: int = 1,
+    min_size: int = 10,
+    min_errors: int = 5,
+    seed: int = 0,
+) -> Tuple[torch.Tensor, List[int], List[int], List[int]]:
+    """Several error directions per class: the class's errors are split by
+    k-means on their (unit) CLIP embeddings, k in 2..max_k picked by silhouette
+    score among splits whose clusters all have min_size errors (k = 1 when none
+    qualifies), and each cluster gives mean(cluster) − mean(correct).  Returns
+    unit directions (m, D) and, per direction, its class, cluster id and size.
+    max_k = 1 is error_directions."""
+    from sklearn.cluster import KMeans
+    from sklearn.metrics import silhouette_score
+
+    dirs, classes, ids, sizes = [], [], [], []
+    for k in np.unique(y):
+        m = y == k
+        e, c = v[m & err].float(), v[m & ~err].float()
+        if len(e) < min_errors or len(c) < min_errors:
+            continue
+        labels = np.zeros(len(e), int)
+        x = F.normalize(e, dim=-1).numpy()
+        best = -1.0
+        for n in range(2, max_k + 1):
+            if len(e) < n * min_size:
+                break
+            lab = KMeans(n, n_init=10, random_state=seed).fit_predict(x)
+            if np.bincount(lab).min() < min_size:
+                continue
+            s = silhouette_score(x, lab)
+            if s > best:
+                best, labels = s, lab
+        mu_c = c.mean(0)
+        for j in range(labels.max() + 1):
+            dirs.append(e[labels == j].mean(0) - mu_c)
+            classes.append(int(k))
+            ids.append(j)
+            sizes.append(int((labels == j).sum()))
+    if not dirs:
+        raise SystemExit(f"no class has {min_errors} errors and {min_errors} correct")
+    return F.normalize(torch.stack(dirs), dim=-1), classes, ids, sizes
+
+
+def check_direction_flags(args) -> None:
+    """Fail fast, before any data or CLIP work, on training flag combinations
+    that cannot work (train.py and waterbirds_train.py):
+      --dir_concepts  its pseudo-group cutoffs are fitted on the train CLIP
+                      pass, which only runs with reweighting, GroupDRO, a
+                      fitted cutoff or a whitened eraser / decorrelation;
+      --dir_concepts with --decor_dirs --decor_mode replace  would take the
+                      directions out of the decorrelation subspace while their
+                      pseudo-group bits stay (use --decor_mode add)."""
+    if not getattr(args, "dir_concepts", None):
+        return
+    train_pass = (
+        args.eraser == "leace"
+        or args.align == "cka"
+        or args.repulse != "orth"
+        or args.group_reweight != "none"
+        or args.zs_cutoff != "zero"
+        or args.group_dro != "none"
+        or getattr(args, "lambda_promote", 0) > 0
+    )
+    if not train_pass:
+        raise SystemExit(
+            "--dir_concepts needs the train CLIP pass: add --group_reweight pseudo "
+            "(or a whitened --repulse / --eraser leace)"
+        )
+    if getattr(args, "decor_dirs", None) and args.decor_mode == "replace":
+        raise SystemExit(
+            "--dir_concepts with --decor_dirs --decor_mode replace would drop the "
+            "direction concepts from the decorrelation subspace; use --decor_mode add"
+        )
+
+
+def combine_subspaces(
+    prompt_subspace: torch.Tensor | None,
+    dir_concepts: torch.Tensor | None = None,
+    decor_dirs: torch.Tensor | None = None,
+    decor_mode: str = "replace",
+) -> torch.Tensor:
+    """The concept subspace a training run decorrelates from (train.py and
+    waterbirds_train.py): the prompt subspace (r, D) or None, plus the
+    --dir_concepts directions (orthonormalised together), then --decor_dirs
+    either in place of all of it (replace) or added to it (add)."""
+    subspace = prompt_subspace
+    if dir_concepts is not None:
+        parts = [subspace.float().cpu()] if subspace is not None else []
+        q, _ = torch.linalg.qr(torch.cat(parts + [dir_concepts.float()]).T)
+        subspace = q.T.contiguous()
+    if subspace is None:
+        raise ValueError("no concept: pass prompts or --dir_concepts")
+    if decor_dirs is not None:
+        dd = decor_dirs.float()
+        if decor_mode == "add":
+            q, _ = torch.linalg.qr(torch.cat([subspace.float().cpu(), dd]).T)
+            dd = q.T.contiguous()
+        elif decor_mode != "replace":
+            raise ValueError(f"decor_mode must be replace or add, got {decor_mode}")
+        subspace = dd.to(subspace.dtype)
+    return subspace
+
+
+def remove_class_direction(
+    dirs: torch.Tensor, v: torch.Tensor, y: np.ndarray
+) -> torch.Tensor:
+    """Directions with the between-class mean difference projected out.  An
+    error direction also points toward the other class, since misclassified
+    images look like it; this keeps only what is not the class itself."""
+    y = np.asarray(y)
+    if set(np.unique(y).tolist()) != {0, 1}:
+        raise ValueError(
+            f"remove_class_direction needs binary labels 0 and 1, got {np.unique(y)}"
+        )
+    c = v[y == 1].float().mean(0) - v[y == 0].float().mean(0)
+    c = F.normalize(c, dim=0)
+    return F.normalize(dirs - (dirs @ c)[:, None] * c, dim=-1)
 
 
 def residual_scores(
@@ -227,16 +359,149 @@ def direction_scores(
 
 @torch.no_grad()
 def name_scores(
-    oracle: CLIPOracle, vocab: List[str], v: torch.Tensor, z: torch.Tensor, n: int = 5
+    oracle: CLIPOracle,
+    vocab: List[str],
+    v: torch.Tensor,
+    z: torch.Tensor,
+    n: int = 5,
+    text: torch.Tensor | None = None,
+    center: bool = True,
+    keep: np.ndarray | None = None,
 ) -> Tuple[List[Tuple[str, float]], List[Tuple[str, float]]]:
-    """Phrases whose (centred) zero-shot image scores correlate most positively
-    and most negatively with the score z (N,)."""
-    t = oracle.encode_text([as_prompt(p) for p in vocab]).float().cpu()
-    s = v.float() @ (t - t.mean(0)).T
+    """Phrases whose zero-shot image scores correlate most positively and most
+    negatively with the score z (N,).  The text embeddings are mean-centred over
+    the vocabulary first unless center=False; `text` reuses an encoding; only
+    phrases with keep True (default all) are ranked."""
+    t = text if text is not None else encode_vocab(oracle, vocab)
+    s = v.float() @ (t - t.mean(0) if center else t).T
     s = (s - s.mean(0)) / (s.std(0) + 1e-8)
     zz = (z.float() - z.float().mean()) / (z.float().std() + 1e-8)
     c = (s * zz[:, None]).mean(0).numpy()
     order = np.argsort(-c)
+    if keep is not None:
+        order = order[np.asarray(keep, bool)[order]]
+    pos = [(vocab[i], float(c[i])) for i in order[:n]]
+    neg = [(vocab[i], float(c[i])) for i in order[::-1][:n]]
+    return pos, neg
+
+
+def _residual(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Columns of a (N, P) minus their least-squares fit on b (N,) and a constant."""
+    a = a - a.mean(0)
+    b = b - b.mean()
+    return a - b[:, None] * (b @ a) / (b @ b + 1e-12)
+
+
+def _corr(a: torch.Tensor, b: torch.Tensor) -> np.ndarray:
+    a = (a - a.mean(0)) / (a.std(0) + 1e-8)
+    b = (b - b.mean()) / (b.std() + 1e-8)
+    return (a * b[:, None]).mean(0).numpy()
+
+
+def wordnet_target_words(vocab: List[str], roots: List[str], wn=None) -> List[str]:
+    """Words of the vocabulary that WordNet says are a kind of (hypernym
+    closure) or a part / member / substance of (meronym closure) one of the
+    root nouns, e.g. root "bird": pelican, duck, seagull, beak, wings.  Only
+    the class names are given; the rest comes from WordNet."""
+    if wn is None:
+        import nltk
+
+        try:
+            from nltk.corpus import wordnet as wn
+
+            wn.synsets("bird")
+        except LookupError:
+            nltk.download("wordnet", quiet=True)
+            from nltk.corpus import wordnet as wn
+    root_syn = {s for r in roots for s in wn.synsets(r.replace(" ", "_"), "n")}
+    parts = set()
+    for r in root_syn:
+        parts |= set(
+            r.closure(
+                lambda x: x.part_meronyms()
+                + x.member_meronyms()
+                + x.substance_meronyms()
+            )
+        )
+    up = lambda x: x.hypernyms() + x.instance_hypernyms()  # noqa: E731
+    out = []
+    for w in sorted({t for p in vocab for t in p.lower().split()}):
+        for s in wn.synsets(w, "n"):
+            if s in root_syn or s in parts or root_syn & set(s.closure(up)):
+                out.append(w)
+                break
+    return out
+
+
+def target_filter(
+    vocab: List[str],
+    text: torch.Tensor,
+    v: torch.Tensor,
+    z: torch.Tensor,
+    y: np.ndarray,
+    words: List[str] = (),
+    partial: bool = True,
+) -> Tuple[np.ndarray, List[dict]]:
+    """Which phrases may name the bias direction scored by z (N,) rather than
+    the target y (N,), which captions name freely ("pelican", "blonde woman").
+
+    A phrase is dropped if one of its words starts with one of `words` (the
+    class names, e.g. "bird", "blond"), and, with partial=True, if its centred
+    zero-shot score follows the class beyond the direction more than it follows
+    the direction within a class: |pcorr(s, y | z)| > |pcorr(s, z | y)|.  A
+    background phrase ("ocean") tracks z inside each class; a species name
+    ("pelican") mostly separates the classes.  Returns the keep mask and, per
+    dropped phrase, why."""
+    words = [w.lower() for w in words]
+    s = v.float() @ (text - text.mean(0)).T
+    yy = torch.as_tensor(np.asarray(y), dtype=torch.float32)
+    zz = z.float()
+    # partial correlations, by residualising both sides on the third variable
+    p_y = _corr(_residual(s, zz), _residual(yy[:, None], zz)[:, 0])
+    p_z = _corr(_residual(s, yy), _residual(zz[:, None], yy)[:, 0])
+    keep = np.ones(len(vocab), bool)
+    dropped = []
+    for i, p in enumerate(vocab):
+        hit = [w for w in words if any(t.startswith(w) for t in p.lower().split())]
+        if hit:
+            reason = "names the class (" + hit[0] + ")"
+        elif partial and abs(p_y[i]) > abs(p_z[i]):
+            reason = "follows the class"
+        else:
+            continue
+        keep[i] = False
+        dropped.append(
+            dict(
+                phrase=p,
+                reason=reason,
+                pcorr_y=round(float(p_y[i]), 3),
+                pcorr_z=round(float(p_z[i]), 3),
+            )
+        )
+    return keep, dropped
+
+
+def encode_vocab(oracle: CLIPOracle, vocab: List[str]) -> torch.Tensor:
+    return oracle.encode_text([as_prompt(p) for p in vocab]).float().cpu()
+
+
+def name_by_cosine(
+    vocab: List[str],
+    text: torch.Tensor,
+    d: torch.Tensor,
+    n: int = 5,
+    center: bool = True,
+    keep: np.ndarray | None = None,
+) -> Tuple[List[Tuple[str, float]], List[Tuple[str, float]]]:
+    """Retrieval naming (as in DrawTheName): phrases whose text embedding has
+    the highest and lowest cosine with the direction d, after mean-centring the
+    vocabulary's embeddings unless center=False; only phrases with keep True
+    (default all) are ranked."""
+    t = F.normalize(text - text.mean(0) if center else text, dim=-1)
+    c = (t @ F.normalize(d.float(), dim=0)).numpy()
+    order = np.argsort(-c)
+    if keep is not None:
+        order = order[np.asarray(keep, bool)[order]]
     pos = [(vocab[i], float(c[i])) for i in order[:n]]
     neg = [(vocab[i], float(c[i])) for i in order[::-1][:n]]
     return pos, neg
@@ -335,6 +600,36 @@ def core_directions(
     d = F.normalize(torch.stack(dirs).float(), dim=-1)
     pooled = F.normalize(d.mean(0, keepdim=True), dim=-1)
     return torch.cat([pooled, d]), ["pooled"] + tags
+
+
+def load_direction_file(path: str, rows: List[int] | None = None) -> torch.Tensor:
+    """Orthonormal basis (r, D) of the error directions saved by
+    discover_biases.py (<out stem>_dirs.npz), optionally only some rows."""
+    d = torch.as_tensor(np.load(path)["dirs"]).float()
+    if rows:
+        d = d[rows]
+    q, _ = torch.linalg.qr(d.T)
+    return q.T.contiguous()
+
+
+def load_direction_rows(path: str, rows: List[int] | None = None) -> torch.Tensor:
+    """Unit error directions (r, D) saved by discover_biases.py, as they are
+    (not orthonormalised: each is a concept of its own)."""
+    d = torch.as_tensor(np.load(path)["dirs"]).float()
+    if rows:
+        d = d[rows]
+    return F.normalize(d, dim=-1)
+
+
+def direction_codes(
+    dirs: torch.Tensor, v: torch.Tensor, cutoffs: List[float], shift: int = 0
+) -> torch.Tensor:
+    """Pseudo-concept code from error directions instead of prompts: bit
+    shift + j is 1 where the CLIP projection on dirs[j] exceeds cutoffs[j]."""
+    code = torch.zeros(len(v), dtype=torch.long)
+    for j, d in enumerate(dirs):
+        code += ((v.float().cpu() @ d) > cutoffs[j]).long() << (shift + j)
+    return code
 
 
 def load_core_dirs(path: str) -> torch.Tensor:

@@ -35,8 +35,17 @@
 #                       scripts/compare_discovery.py per epoch
 #   DATASET wb | celeba,  BACKBONE resnet18 | resnet50,  CELEBA_ROOT for celeba
 #   SEED (training seed, 42), FRAC (0.8), EPOCHS (10), ROOT of the main ERM runs (main)
+#   CLUSTERS  up to this many directions per class (default 1; results go to
+#             results_schemes/<tag>/k<CLUSTERS>/ when above 1)
+#   ABLATE    1: also naming/scoring variants (discover_biases.py --ablate)
+#   VOCABS    lists to name every cell with (default builtin): any of builtin,
+#             described (prompts/vocab/ birds or faces, union of the runs),
+#             generic (union of the runs), captions (results_captions/<tag>/vocab.txt
+#             from scripts/caption_vocab.sh).  The train stage does not use it, so
+#             STAGE=discover can be rerun alone on finished runs.
 # Outputs: checkpoints_schemes/<tag>/ (epoch_01.pt and the last epoch only),
-#          results_schemes/<tag>/{ep1,last}_<scheme>.json
+#          results_schemes/<tag>/{ep1,last}_<scheme>.json (builtin),
+#          results_schemes/<tag>/<vocab>/ (the other lists)
 
 module purge
 export PATH="$HOME/.local/bin:$PATH"   # uv
@@ -75,7 +84,7 @@ else
 fi
 
 run_dir() {  # $1 = run label
-    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1
+    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true
 }
 
 if [ "$STAGE" = train ]; then
@@ -97,7 +106,12 @@ if [ "$STAGE" = train ]; then
     done
 elif [ "$STAGE" = discover ]; then
     mkdir -p "$RES_BASE"
-    DISC=(--split train --prompted none --report_truth "${DATA_ARGS[@]}" --num_workers "$WORKERS")
+    BASE=$RES_BASE
+    [ "$DATASET" = wb ] && DESCRIBED=birds || DESCRIBED=faces
+    DISC0=(--split train --prompted none --report_truth "${DATA_ARGS[@]}" --num_workers "$WORKERS"
+           --clip_cache "$CKPT_BASE/clip_train.pt" --clusters "${CLUSTERS:-1}")
+    [ "${ABLATE:-0}" = 1 ] && DISC0+=(--ablate)
+    [ "${CLUSTERS:-1}" -gt 1 ] && BASE=$BASE/k${CLUSTERS}
     dirs_of() {  # run labels -> their run dirs, or fail
         local l d
         for l in "$@"; do
@@ -106,6 +120,18 @@ elif [ "$STAGE" = discover ]; then
             echo "$d"
         done
     }
+    for VOCAB in ${VOCABS:-builtin}; do
+    case $VOCAB in
+        builtin)   RES_BASE=$BASE; DISC=("${DISC0[@]}") ;;
+        described) RES_BASE=$BASE/$VOCAB; DISC=("${DISC0[@]}" --vocab_file prompts/vocab/${DESCRIBED}_run?.txt) ;;
+        generic)   RES_BASE=$BASE/$VOCAB; DISC=("${DISC0[@]}" --vocab_file prompts/vocab/generic_run?.txt) ;;
+        captions)  RES_BASE=$BASE/$VOCAB
+                   CV=results_captions/${TAG}/vocab.txt
+                   [ -f "$CV" ] || { echo "no $CV: run scripts/caption_vocab.sh first" >&2; exit 1; }
+                   DISC=("${DISC0[@]}" --vocab_file "$CV") ;;
+        *)         echo "unknown vocabulary $VOCAB" >&2; exit 1 ;;
+    esac
+    mkdir -p "$RES_BASE"
     for stage in ep1:epoch_01.pt "last:$LAST"; do
         NAME=${stage%:*}; CKPT=${stage#*:}
         OUTS=()
@@ -128,7 +154,7 @@ elif [ "$STAGE" = discover ]; then
             fi
         done
         if [ "$NAME" = ep1 ]; then
-            ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+            ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true)
             if [ -n "$ERM" ] && [ -f "${ERM}epoch_01.pt" ]; then
                 OUT=$RES_BASE/ep1_in_sample.json
                 $RUN discover_biases.py "$ERM" --ckpt epoch_01.pt "${DISC[@]}" --out "$OUT"
@@ -137,10 +163,11 @@ elif [ "$STAGE" = discover ]; then
                 echo "no epoch_01.pt of the main ERM run: skipping the in-sample reference" >&2
             fi
         fi
-        echo "== $NAME"
+        echo "== $VOCAB $NAME"
         if [ "${#OUTS[@]}" -gt 0 ]; then
             $RUN scripts/compare_discovery.py "${OUTS[@]}"
         fi
+    done
     done
 else
     echo "STAGE must be train or discover" >&2

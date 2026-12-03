@@ -85,6 +85,14 @@ def parse_args():
         default=None,
         help="Override the CelebA root stored in config.json (paths differ per machine)",
     )
+    parser.add_argument(
+        "--extra_concept_attrs",
+        nargs="+",
+        default=None,
+        help="CelebA: score over these extra true attributes too (e.g. Young: "
+        "8 Blond x Male x Young groups) whatever the run trained with; "
+        "evaluation only, the model is unchanged",
+    )
     parser.add_argument("--batch_size", type=int, default=128)
     parser.add_argument("--num_workers", type=int, default=4)
     parser.add_argument("--no_amp", action="store_true")
@@ -151,6 +159,9 @@ def load_run_cfg(run_dir: str, args) -> Tuple[DebiasingConfig, str, str]:
 
     if args.celeba_root is not None:
         cfg.celeba_root = args.celeba_root
+    extra = getattr(args, "extra_concept_attrs", None)  # other callers lack it
+    if extra is not None and dataset == "celeba":
+        cfg.extra_concept_attrs = list(extra)
     cfg.device = "cuda" if torch.cuda.is_available() else "cpu"
     cfg.amp = not args.no_amp
     cfg.batch_size = args.batch_size

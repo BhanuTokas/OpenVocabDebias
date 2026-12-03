@@ -13,7 +13,13 @@ The proposals are written to an editable JSON file:
 
 Review it, delete wrong phrases (e.g. words for the target class itself), set
 "accept": true, and pass the file to training with --extra_prompts.  Only
-target labels are used.  The errors come from (--split):
+target labels are used.
+
+Recommended, with no review (docs/discovery.md; scripts/caption_prompts.sh):
+    --split train --ckpt epoch_01.pt --prompted none --vocab_file <captions>
+    --target_words <class names> --target_expand wordnet --accept_most_errors
+
+The errors come from (--split):
   val    the val split, which the model has not trained on (default)
   train  the train split without augmentation, so val is left for model
          selection only.  A converged model has nearly memorised train, so use
@@ -57,16 +63,26 @@ from clip_debias.baselines import split_indices
 from clip_debias.clip_oracle import (
     CLIPOracle,
     compute_multi_concept_subspace,
+    concept_margin,
+    fit_zeroshot_cutoff,
     embed_dataset,
 )
 from clip_debias.config import get_concept_prompts
 from clip_debias.data import build_dataloaders
 from clip_debias.discovery import (
     as_prompt,
+    cluster_error_directions,
     direction_scores,
-    error_directions,
+    encode_vocab,
+    load_direction_file,
+    load_prompt_file,
+    name_by_cosine,
+    remove_class_direction,
+    load_vocabulary,
     name_scores,
+    target_filter,
     vocabulary,
+    wordnet_target_words,
 )
 from clip_debias.evaluate import extract_features
 from clip_debias.models import build_model
@@ -91,9 +107,101 @@ def parse_args():
         choices=["config", "none"],
         help="Remove the concepts the run was prompted with (config) or nothing",
     )
+    p.add_argument(
+        "--remove_prompts",
+        default=None,
+        help="also remove the accepted pairs of this proposals file (e.g. the "
+        "previous round's discoveries), so only what they miss is named",
+    )
+    p.add_argument(
+        "--remove_dirs",
+        default=None,
+        help="also remove these error directions (a discover_biases.py _dirs.npz)",
+    )
+    p.add_argument("--remove_rows", type=int, nargs="+", default=None)
+    p.add_argument(
+        "--extra_truth_attrs",
+        nargs="+",
+        default=None,
+        help="CelebA attributes to label the data with besides the run's concept "
+        "(e.g. Young), so --report_truth also correlates with them; use a "
+        "--clip_cache made with the same attributes",
+    )
     p.add_argument("--celeba_root", default=None)
     p.add_argument(
         "--objects", action="store_true", help="add ImageNet classes to the vocabulary"
+    )
+    p.add_argument(
+        "--vocab_file",
+        nargs="+",
+        default=None,
+        help="one-phrase-per-line files whose union replaces the built-in "
+        "vocabulary (e.g. prompts/vocab/); see also --objects",
+    )
+    p.add_argument(
+        "--clip_cache",
+        default=None,
+        help="file holding the split's CLIP embeddings: read if it exists, else "
+        "written, so repeated calls on one split skip the CLIP image pass",
+    )
+    p.add_argument(
+        "--clusters",
+        type=int,
+        default=1,
+        help="up to this many directions per class: k-means on the class's "
+        "error embeddings, k by silhouette (1 = one direction per class)",
+    )
+    p.add_argument("--min_cluster", type=int, default=10)
+    p.add_argument(
+        "--ablate",
+        action="store_true",
+        help="with --report_truth: also name and score each direction with the "
+        "text embeddings left uncentred, by text-cosine retrieval (centred and "
+        "not), and from a plain projection score instead of the whitened one",
+    )
+    p.add_argument(
+        "--target_words",
+        nargs="+",
+        default=[],
+        help="drop vocabulary phrases with a word starting with one of these "
+        "(the class names, e.g. bird / blond hair) before naming",
+    )
+    p.add_argument(
+        "--target_expand",
+        default="none",
+        choices=["none", "wordnet"],
+        help="wordnet: also drop vocabulary words that WordNet says are a kind "
+        "or a part of a --target_words noun (bird -> pelican, duck, beak, wings)",
+    )
+    p.add_argument(
+        "--target_filter",
+        action="store_true",
+        help="also drop, per direction, phrases whose zero-shot score follows "
+        "the class beyond the direction more than the direction within a class "
+        "(clip_debias.discovery.target_filter); for caption vocabularies",
+    )
+    p.add_argument(
+        "--accept_class",
+        type=int,
+        nargs="+",
+        default=[],
+        help='mark the proposals of these classes "accept": true (for runs '
+        "trained straight from the file without a manual review)",
+    )
+    p.add_argument(
+        "--accept_most_errors",
+        action="store_true",
+        help='mark "accept": true on the proposal with the most errors behind it '
+        "(the class, or cluster, the model gets wrong most often): a rule fixed "
+        "before seeing the names, for runs without a manual review",
+    )
+    p.add_argument(
+        "--naming",
+        choices=["corr", "cosine"],
+        default="corr",
+        help="corr: phrases whose zero-shot image scores correlate with the "
+        "direction's score; cosine: text-cosine retrieval with the direction "
+        "itself (DrawTheName style, centred vocabulary)",
     )
     p.add_argument("--n_phrases", type=int, default=5)
     p.add_argument("--out", default="proposals.json")
@@ -110,6 +218,48 @@ def prompted_pairs(cfg, dataset):
     return [concept_prompts(cfg, dataset)] + [
         get_concept_prompts(a) for a in cfg.extra_concept_attrs
     ]
+
+
+def prompt_scores(codes, c, y):
+    """How well zero-shot codes label concept c.  Plain accuracy rewards labelling
+    the class wherever c correlates with y, so also average over (y, c) cells and
+    report the worst cell, in the code orientation with the better average."""
+    cells = [(y == a) & (c == b) for a in np.unique(y) for b in np.unique(c)]
+    acc = [float((codes[m] == c[m]).mean()) for m in cells]
+    if np.mean(acc) < 0.5:
+        codes, acc = ~codes, [1 - a for a in acc]
+    return dict(
+        prompt_acc=round(float((codes == c).mean()), 3),
+        prompt_bal=round(float(np.mean(acc)), 3),
+        prompt_worst=round(float(min(acc)), 3),
+    )
+
+
+def ablate(oracle, vocab, text, v, v_mean, z, d, c_true, y_all, args):
+    """Naming and scoring variants of one direction, each scored like the
+    main proposal (prompt_bal, prompt_worst)."""
+    proj = (v.float() - v_mean) @ d.float()  # plain projection, not whitened
+    named = dict(
+        corr_centred=name_scores(oracle, vocab, v, z, args.n_phrases, text, True),
+        corr_raw=name_scores(oracle, vocab, v, z, args.n_phrases, text, False),
+        cos_centred=name_by_cosine(vocab, text, d, args.n_phrases, True),
+        cos_raw=name_by_cosine(vocab, text, d, args.n_phrases, False),
+        corr_projection=name_scores(oracle, vocab, v, proj, args.n_phrases, text, True),
+    )
+    out, c = {}, c_true.numpy() & 1
+    for name, (pos, neg) in named.items():
+        pp, nn = [as_prompt(p) for p, _ in pos], [as_prompt(p) for p, _ in neg]
+        codes = (concept_margin(oracle, pp, nn, v) > 0).numpy()
+        s = prompt_scores(codes, c, y_all)
+        out[name] = dict(pos=pp, neg=nn, bal=s["prompt_bal"], worst=s["prompt_worst"])
+    for name, zz in (("dir_whitened", z), ("dir_projection", proj)):
+        s = prompt_scores((zz > fit_zeroshot_cutoff(zz.float())).numpy(), c, y_all)
+        out[name] = dict(bal=s["prompt_bal"], worst=s["prompt_worst"])
+    print(
+        "    (analysis) ablation bal/worst: "
+        + "  ".join(f"{k} {a['bal']:.3f}/{a['worst']:.3f}" for k, a in out.items())
+    )
+    return out
 
 
 def model_errors(run_dir, cfg, ds, idx, args):
@@ -132,6 +282,9 @@ def main():
         load_run_cfg(d, SimpleNamespace(**vars(args), dataset="auto"))[:2]
         for d in args.run_dir
     ]
+    if args.extra_truth_attrs:  # label the data with more attributes (analysis only)
+        for c, _ in runs:
+            c.extra_concept_attrs = list(args.extra_truth_attrs)
     cfg, dataset = runs[0]
     if args.split == "val":
         loaders = (
@@ -188,40 +341,92 @@ def main():
         print(f"  class {k}: {int((err & m).sum())} errors / {int(m.sum())}")
 
     oracle = CLIPOracle(cfg.clip_model, device=cfg.device)
-    v, labels, c_true = embed_dataset(oracle, ds, num_workers=args.num_workers)
+    if args.clip_cache and os.path.isfile(args.clip_cache):
+        v, labels, c_true = torch.load(args.clip_cache)
+    else:
+        v, labels, c_true = embed_dataset(oracle, ds, num_workers=args.num_workers)
+        if args.clip_cache:
+            torch.save((v, labels, c_true), args.clip_cache)
     y_all = labels.numpy().astype(int)
     pairs = prompted_pairs(cfg, dataset) if args.prompted == "config" else []
+    if args.remove_prompts:
+        pairs = pairs + load_prompt_file(args.remove_prompts)
     S = (
         compute_multi_concept_subspace(oracle, pairs, k=cfg.concept_subspace_k)
         if pairs
         else None
     )
-    if pairs:
+    if args.remove_dirs:
+        d = load_direction_file(args.remove_dirs, args.remove_rows)
+        S = d if S is None else torch.linalg.qr(torch.cat([S.float().cpu(), d]).T)[0].T
+        print(f"  + {len(d)} direction(s) to remove from {args.remove_dirs}")
+    if S is not None:
         print(f"  removing {len(pairs)} prompted concept(s), subspace {tuple(S.shape)}")
 
-    dirs, classes = error_directions(v[covered], y[covered], err[covered])
+    dirs, classes, cluster_ids, sizes = cluster_error_directions(
+        v[covered],
+        y[covered],
+        err[covered],
+        max_k=args.clusters,
+        min_size=args.min_cluster,
+    )
     z = direction_scores(v, S, dirs)
-    vocab = vocabulary(objects=args.objects)
+    z_nc = direction_scores(v, S, remove_class_direction(dirs, v, y_all))
+    vocab = (
+        load_vocabulary(args.vocab_file)
+        if args.vocab_file
+        else vocabulary(objects=args.objects)
+    )
+    print(f"  vocabulary: {len(vocab)} phrases")
+    target_words = list(args.target_words)
+    if args.target_expand == "wordnet":
+        found = wordnet_target_words(vocab, args.target_words)
+        print(f"  WordNet words under {args.target_words}: {found}")
+        target_words += [w for w in found if w not in target_words]
+    text = encode_vocab(oracle, vocab)
+    v_mean = v.float().mean(0)
     proposals = []
     for j, k in enumerate(classes):
-        pos, neg = name_scores(oracle, vocab, v, z[:, j], n=args.n_phrases)
+        keep, dropped = None, []
+        if target_words or args.target_filter:
+            keep, dropped = target_filter(
+                vocab, text, v, z[:, j], y_all, target_words, args.target_filter
+            )
+        if args.naming == "cosine":
+            pos, neg = name_by_cosine(vocab, text, dirs[j], args.n_phrases, True, keep)
+        else:
+            pos, neg = name_scores(
+                oracle, vocab, v, z[:, j], n=args.n_phrases, text=text, keep=keep
+            )
         entry = dict(
-            name=f"discovered_class{k}",
+            name=f"discovered_class{k}"
+            + (f"_c{cluster_ids[j]}" if args.clusters > 1 else ""),
             pos=[as_prompt(p) for p, _ in pos],
             neg=[as_prompt(p) for p, _ in neg],
-            accept=False,
+            accept=int(k) in args.accept_class,
             **{"class": k},
+            cluster=cluster_ids[j],
+            n_errors=sizes[j],
             scores=dict(
                 pos={p: round(s, 3) for p, s in pos},
                 neg={p: round(s, 3) for p, s in neg},
                 corr_y=round(float(np.corrcoef(z[:, j], y_all)[0, 1]), 3),
             ),
         )
+        if keep is not None:
+            entry["filtered"] = dropped
         print(
-            f"\n  direction from class {k} errors   corr(score, y) {entry['scores']['corr_y']:+.2f}"
+            f"\n  direction from class {k} errors, cluster {cluster_ids[j]} "
+            f"({sizes[j]} errors)   corr(score, y) {entry['scores']['corr_y']:+.2f}"
         )
         print("    + " + ", ".join(f"{p} ({s:+.2f})" for p, s in pos))
         print("    − " + ", ".join(f"{p} ({s:+.2f})" for p, s in neg))
+        if keep is not None:
+            print(
+                f"    target filter dropped {len(dropped)} / {len(vocab)} phrases: "
+                + ", ".join(d["phrase"] for d in dropped[:40])
+                + (" ..." if len(dropped) > 40 else "")
+            )
         if args.report_truth:
             n_attr = 1 + len(cfg.extra_concept_attrs)
             names = [cfg.concept_attr] + list(cfg.extra_concept_attrs)
@@ -236,7 +441,46 @@ def main():
                 "    (analysis) corr with true "
                 + "  ".join(f"{a} {t:+.2f}" for a, t in truth.items())
             )
+            # how well the named phrases work as prompts, not just the direction
+            codes = concept_margin(oracle, entry["pos"], entry["neg"], v) > 0
+            entry.update(prompt_scores(codes.numpy(), c_true.numpy() & 1, y_all))
+            print(
+                f"    (analysis) prompts label true {names[0]}: accuracy "
+                f"{entry['prompt_acc']:.3f}, balanced over (class, concept) "
+                f"{entry['prompt_bal']:.3f}, worst cell {entry['prompt_worst']:.3f}"
+            )
+            # the direction itself as the pseudo-label, with and without the
+            # class difference, cut where a 2-component mixture splits it
+            for tag, zz in (("dir", z[:, j]), ("dir_noclass", z_nc[:, j])):
+                cut = fit_zeroshot_cutoff(zz.float())
+                s = prompt_scores((zz > cut).numpy(), c_true.numpy() & 1, y_all)
+                entry.update({k2.replace("prompt", tag): v2 for k2, v2 in s.items()})
+                print(
+                    f"    (analysis) {tag} scores label true {names[0]}: balanced "
+                    f"{entry[tag + '_bal']:.3f}, worst cell {entry[tag + '_worst']:.3f}"
+                )
+            if args.ablate:
+                entry["ablation"] = ablate(
+                    oracle,
+                    vocab,
+                    text,
+                    v,
+                    v_mean,
+                    z[:, j],
+                    dirs[j],
+                    c_true,
+                    y_all,
+                    args,
+                )
         proposals.append(entry)
+
+    if args.accept_most_errors and proposals:
+        top = max(proposals, key=lambda e: e["n_errors"])  # first on ties
+        top["accept"] = True
+        print(
+            f"\n  accepted (most errors): {top['name']}, {top['n_errors']} errors"
+            f" (others: {[e['n_errors'] for e in proposals if e is not top]})"
+        )
 
     out = dict(
         run_dir=args.run_dir if len(args.run_dir) > 1 else args.run_dir[0],
@@ -254,7 +498,8 @@ def main():
         os.path.splitext(args.out)[0] + "_dirs.npz",
         dirs=dirs.numpy(),
         classes=np.array(classes),
-        n_errors=np.array([int((err & covered & (y == k)).sum()) for k in classes]),
+        clusters=np.array(cluster_ids),
+        n_errors=np.array(sizes),
     )
     print(
         f'\nProposals written to {args.out}: review, edit, set "accept": true, '

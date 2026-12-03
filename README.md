@@ -1,79 +1,170 @@
 # OpenVocabDebias
-Experiments for Debiasing Open Vocab concepts in Embeddings (DOVE). Zero-shot concept scrubbing for image classifiers using CLIP as a concept oracle. No labeled concept dataset required.
 
-## Method summary
+Experiments for Debiasing Open Vocab concepts in Embeddings (DOVE): zero-shot
+concept scrubbing for image classifiers, with CLIP as the concept oracle. No
+group or bias labels are used at any stage. The bias is found from the
+classifier's own errors and named in words, the model is trained to ignore it,
+and checkpoints are selected without bias labels.
 
-Given a pre-trained classifier with penultimate activations `E(x)`:
+**Start here:** [Recommended recipe](#recommended-recipe) runs everything with
+one command. [docs/discovery.md](docs/discovery.md) explains each step and the
+experiments behind every default. [docs/scripts.md](docs/scripts.md) says which
+of the many scripts are current and which are older ablations.
 
-1. **Concept direction** — encode a prompt ensemble with frozen CLIP text encoder and compute a directional difference vector `V_T` (e.g. male − female direction).
-2. **Orthogonal projection** — for each image, compute `V_I_perp = V_I − (V_I · V̂_T) V̂_T` using the frozen CLIP image encoder.  This is the concept-scrubbed distillation target.
-3. **Combined loss** — fine-tune the classifier with three terms:
-   - `L_task` (cross-entropy) — preserves downstream accuracy
-   - `L_align` (cosine distance to `V_I_perp`) — pulls representations toward scrubbed target
-   - `L_repulse` (squared cosine similarity with `V_T`) — explicitly pushes away from concept direction
+## Method
 
+1. **Discover the bias** (`discover_biases.py`). Train ERM for one epoch and
+   take its errors on the train split. Within a class, the direction
+   `mean(CLIP image embedding of errors) − mean(of correct)` points at what the
+   model gets wrong.
+2. **Name it.** Phrases from a vocabulary are ranked by how well their CLIP
+   zero-shot scores correlate with that direction. The top 5 at each end form
+   a prompt pair, e.g. "forest, tree branch, plants" vs "ocean, beach, shore".
+   Phrases naming the target class are dropped first: the class name plus the
+   words WordNet puts under it as a kind or a part (pelican, beak, beard, ...).
+3. **Train with the pair.** CLIP scores of the pair give
+   - **whitened decorrelation** (`--repulse whitened`): a penalty on the
+     squared correlation between backbone features and the whitened concept
+     scores, and
+   - **pseudo-group reweighting** (`--group_reweight pseudo`): balanced
+     (class, zero-shot concept) groups.
+4. **Select without labels.** `best_pseudo_wga.pt` is the epoch with the best
+   worst-group accuracy on val under the CLIP pseudo-groups; it is the
+   checkpoint every run reports. `best_wga.pt` (true val groups) is saved only
+   as a reference.
+
+Hand-written prompts can replace steps 1–2 (that is "ours" in the main tables).
+
+## Recommended recipe
+
+Automatic discovery with the settings that won our comparisons: **caption
+vocabulary + WordNet class-word filter + correlation naming + the class with the
+most errors**, trained with **whitened decorrelation (λ 10) + pseudo-group
+reweighting**, ResNet-18, 3 seeds. On a SLURM cluster, from the repo root on
+the login node:
+
+```bash
+DATASET=wb bash scripts/auto_debias.sh
+DATASET=celeba CELEBA_ROOT=/path/to/CelebA bash scripts/auto_debias.sh
+```
+
+It submits four dependent jobs, skipping any whose output exists: ERM (seed
+42), BLIP-2 captions of train images, discovery, then training + test
+evaluation for seeds 42 123 456. `VOCAB_SRC=builtin` skips the captioning and
+uses the built-in phrase list (as good on Waterbirds, a little worse on CelebA).
+The SLURM header in `scripts/*.sh` is for ASU Sol (`-p public -G a100:1`);
+change it for another cluster.
+
+Results (worst-group accuracy on test at `best_pseudo_wga.pt`, mean ± sample
+sd over seeds 42 123 456):
+
+| | Waterbirds | CelebA, 4 groups (Blond × Male) | CelebA, 8 groups (× Young) |
+|---|---|---|---|
+| ERM | .687 | .587 | |
+| Hand-written prompts (ours, main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 |
+| **Automatic: captions + WordNet** | **.835 ± .035** | **.889 ± .010** | **.795 ± .029** |
+| Automatic: built-in list + WordNet | .829 ± .022 | | |
+| Automatic, cosine naming instead | .800 ± .030 | .843 ± .031 | .778 ± .070 |
+| Automatic, direction only (no words) | .734 ± .011 | .830 ± .059 | .716 ± .084 |
+
+Automatic discovery matches hand-written prompts within seed noise. Naming the
+direction in words is what makes it work: the raw direction mixes the bias
+with the class (details in [docs/discovery.md](docs/discovery.md)).
+
+### Without SLURM
+
+The same steps as plain commands (Waterbirds; CelebA flags are in
+`scripts/train_confirmed.sh`):
+
+```bash
+# 1  ERM; discovery reads its epoch_01.pt
+python waterbirds_train.py --runs erm --prompts sentences --concept_subspace_k 3 \
+    --no_lambda_schedules --seeds 42 --checkpoint_dir checkpoints_main/wb_resnet18/erm
+ERM=<run dir printed by training, holding epoch_01.pt>
+
+# 2  caption vocabulary (BLIP-2, ~15 GB download) -- or skip and drop --vocab_file below
+python build_caption_vocab.py $ERM --ckpt epoch_01.pt --out_dir results_captions/wb_resnet18
+
+# 3  discovery: WordNet class-word filter, the class with the most errors accepted
+python discover_biases.py $ERM --split train --ckpt epoch_01.pt --prompted none \
+    --vocab_file results_captions/wb_resnet18/vocab.txt \
+    --target_words bird --target_expand wordnet --accept_most_errors --out proposals.json
+
+# 4  training (one seed) and test evaluation
+python waterbirds_train.py --runs repulse_only --repulse whitened --lambda_repulse 10 \
+    --group_reweight pseudo --no_lambda_schedules --prompts none --concept_subspace_k 3 \
+    --extra_prompts proposals.json --seeds 42 --checkpoint_dir checkpoints_auto
+python eval_checkpoints.py checkpoints_auto --out eval_summary.csv
+```
+
+For CelebA, use `--target_words blond hair` in step 3, and in step 4
+`train.py --target_attr Blond_Hair --concept_attr Male --prompt_attrs`
+(nothing hand-prompted; Male only labels the test groups) with
+`--epochs 10 --batch_size 128 --concept_subspace_k 9`.
+
+`proposals.json` lists every class's pair with its scores; you can still review
+it by hand (edit phrases, change `"accept"`) before training.
+
+## Repository map
+
+| Path | What it is |
+|---|---|
+| `train.py`, `waterbirds_train.py` | training (CelebA, Waterbirds); `--runs` picks the method, `RUN_FACTORIES` lists them |
+| `clip_debias/` | the library: data, models, losses, trainer, CLIP oracle, discovery, evaluation |
+| `discover_biases.py` | bias discovery: errors → directions → named prompt pairs |
+| `build_caption_vocab.py` | BLIP-2 caption vocabulary for naming |
+| `eval_checkpoints.py` | test metrics for saved checkpoints (WGA, per-group, probes) |
+| `error_set.py`, `last_layer.py` | JTT/BAM error sets; DFR and AFR baselines |
+| `scripts/` | SLURM jobs and summaries; [docs/scripts.md](docs/scripts.md) sorts them |
+| `prompts/` | reviewed discovered prompts, control prompts, alternative vocabularies |
+| `tests/` | CPU unit tests on synthetic tensors |
+| `checkpoints*/`, `results*/`, `logs/` | outputs (not in git) |
+
+Output layout: a run writes `checkpoints_<x>/<run name>/seed_<s>/<timestamp>/`
+with `config.json`, `epoch_XX.pt`, `best.pt`, `best_wga.pt`,
+`best_pseudo_wga.pt`; `eval_checkpoints.py` appends one CSV row per checkpoint
+(`worst_group_acc`, `task_test_acc`, `group_acc_(t,c)`, and for joint concepts
+`wga_attr<j>`, the WGA over (class, attribute j)).
+
+## Reproducing the main tables
+
+```bash
+PHASE=grid bash scripts/submit_main.sh          # every method, seeds 42 123 456
+eval "$(python scripts/summarize_main.py --select)"
+PHASE=extend bash scripts/submit_main.sh        # seeds 789 1011 at the chosen values
+python scripts/summarize_main.py                # tables
+```
+
+The comparison covers ERM, JTT, BAM, GroupDRO on pseudo and true groups, DFR
+and AFR (`last_layer.py`) and frozen CLIP probes; true groups appear only in
+rows marked as reference. Note: `summarize_main.py` prints the population sd;
+the tables above use the sample sd.
 
 ## Setup
 
 ```bash
-# 1. Install dependencies
-pip install -e .
-
-# 2. Download CelebA
-#    Set download=True in data.py CelebA constructor on first run
+uv sync          # uv.lock is the canonical environment; requirements.txt mirrors it for pip
 ```
 
-## Training
-
-`train.py` runs a multi-seed ablation grid. CLIP is loaded once and shared across all runs.
-
-
-```bash
-# Default: ResNet-50, target=Attractive, concept=Male (gender), 10 epochs
-# Full grid: 5 conditions × 3 seeds
-python train.py
-
-# Subset of conditions / seeds
-python train.py --runs erm full --seeds 42 --epochs 2
-```
-
-### Ablation conditions
-
-| Run name | `λ_align` | `λ_repulse` | Purpose |
-|----------|-----------|-------------|---------|
-| `erm` | 0 | 0 | Matched ERM baseline |
-| `align_only` | 1.0 | 0 | Ablate repulsion term |
-| `repulse_only` | 0 | 1.0 | Ablate alignment term |
-| `full` | 1.0 | 1.0 | Full method |
-| `full_strong` | 2.0 | 2.0 | Stronger debiasing signal |
-
-All conditions use `λ_task=1.0` and identical hyperparameters, optimiser, and seeds. Results are written to `results/summary.csv`.
-
-
-
-## Evaluation only
-
-```bash
-python eval.py --checkpoint checkpoints/best.pt
-```
+Waterbirds is loaded through Hugging Face `datasets`. CelebA is read from
+`--celeba_root` / `CELEBA_ROOT` (the directory containing `celeba/`). CLIP,
+BLIP-2 and WordNet download on first use.
 
 ## Tests
 
-CPU-only unit tests for the losses, GroupDRO, the K-fold split, discovery and DFR,
-on synthetic tensors (no datasets or CLIP weights):
-
 ```bash
-uv run --locked pytest    # or: python -m pytest
+uv run --locked pytest
 ```
 
-`uv.lock` is the canonical environment (used on Sol); `requirements.txt` lists the
-same core packages for pip installs.
+CPU-only tests for the losses, GroupDRO, the K-fold split, discovery (naming,
+filters, clustering) and DFR, on synthetic tensors (no datasets or weights).
 
 ## Notes
 
-- The repulse term penalises `(P(E(x)) · V̂_T)²`, so it targets both positive and negative concept correlations
-- CLIP (`openai/clip-vit-base-patch32`) is fully frozen throughout training
-- Images are normalised with ImageNet stats for the backbone and re-normalised on-the-fly for CLIP (see `clip_preprocess.py`)
-- AMP (automatic mixed precision) is enabled by default for consumer GPUs; disable with `--no_amp`
-- Three metrics are reported: concept probe accuracy (target ~50%), overall task accuracy, and worst-group accuracy across (target × concept) subgroups
-
+- CLIP (`openai/clip-vit-base-patch32`) is frozen throughout.
+- Images are normalised with ImageNet statistics for the backbone and
+  re-normalised on the fly for CLIP (`clip_debias/clip_preprocess.py`).
+- AMP is on by default; `--no_amp` turns it off. Training is not bit-for-bit
+  deterministic, and CelebA WGA varies by up to about .1 between seeds, so
+  compare means over 3+ seeds.
+- Test metrics use the true groups; val is used only for checkpoint selection.

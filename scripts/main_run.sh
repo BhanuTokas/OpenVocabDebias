@@ -76,7 +76,7 @@ fi
 
 RUN="uv run --locked python"
 stage1_dir() {  # $1 = method dir of the stage-1 run
-    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1
+    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true
 }
 error_set() {   # $1 = stage-1 method dir, $2 = stage-1 checkpoint, $3 = output npz
     local d
@@ -132,7 +132,8 @@ fi
 
 # Keep the per-epoch val metrics (label-free hyperparameter selection reads
 # val_pseudo_wga), then drop the epoch checkpoints (~1.4 GB per R18 run, ~3 GB
-# per R50 run with optimizer state); jtt1 keeps epoch_01.pt and bam1 its last
+# per R50 run with optimizer state); erm and jtt1 keep epoch_01.pt (bias
+# discovery and JTT stage 2 read it) and bam1 its last
 # epoch (BAM_T) for stage 2.
 for d in "$CKPT_DIR"/*/seed_"$SEED"/*/; do
     mkdir -p "$RESULTS_DIR"
@@ -148,7 +149,7 @@ print(f"val history of {len(hist)} epochs -> {out}")
 EOF
     for f in "$d"epoch_*.pt; do
         b=$(basename "$f")
-        if { [ "$METHOD" = jtt1 ] && [ "$b" = epoch_01.pt ]; } ||
+        if { { [ "$METHOD" = jtt1 ] || [ "$METHOD" = erm ]; } && [ "$b" = epoch_01.pt ]; } ||
            { [ "$METHOD" = bam1 ] && [ "$b" = "$BAM_CKPT" ]; }; then
             continue
         fi
