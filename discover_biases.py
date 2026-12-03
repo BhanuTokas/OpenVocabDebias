@@ -13,7 +13,13 @@ The proposals are written to an editable JSON file:
 
 Review it, delete wrong phrases (e.g. words for the target class itself), set
 "accept": true, and pass the file to training with --extra_prompts.  Only
-target labels are used.  The errors come from (--split):
+target labels are used.
+
+Recommended, with no review (docs/discovery.md; scripts/caption_prompts.sh):
+    --split train --ckpt epoch_01.pt --prompted none --vocab_file <captions>
+    --target_words <class names> --target_expand wordnet --accept_most_errors
+
+The errors come from (--split):
   val    the val split, which the model has not trained on (default)
   train  the train split without augmentation, so val is left for model
          selection only.  A converged model has nearly memorised train, so use

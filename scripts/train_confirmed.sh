@@ -15,6 +15,11 @@
 # same recipe as everywhere else: whitened repulse λ10 + grw_pseudo, ResNet-18,
 # one seed per array task.
 #
+# Recommended (automatic discovery, scripts/auto_debias.sh does this):
+#   PROMPTS=results_captions/<tag>/captions_<tag>_ep1_seed42_wordnet_most.json,
+#   and for CelebA CELEBA_PROMPTED=none CELEBA_EVAL_ATTRS=Young (the default
+#   CELEBA_PROMPTED=Young is an older experiment that hand-prompts Young).
+#
 #   DATASET=wb      no hand-written prompts at all (--prompts none): the
 #                   confirmed pairs replace the place prompts.
 #                   Reference: hand-written sentences 0.859, words 0.835.
