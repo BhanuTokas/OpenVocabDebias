@@ -52,7 +52,7 @@ CKPT=${CKPT:-epoch_01.pt}
 CLUSTERS=${CLUSTERS:-1}
 if [ -z "${RUN_DIR:-}" ]; then
     : "${R1:?set R1 to the round-1 checkpoint folder (or RUN_DIR to a run directory)}"
-    RUN_DIR=$(ls -d "checkpoints/$R1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+    RUN_DIR=$(ls -d "checkpoints/$R1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true)
 fi
 if [ -z "$RUN_DIR" ] || [ ! -f "${RUN_DIR%/}/$CKPT" ]; then
     echo "no $CKPT in run ${RUN_DIR:-checkpoints/${R1:-}} (seed $SEED)" >&2

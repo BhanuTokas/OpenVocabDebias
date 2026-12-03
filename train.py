@@ -52,6 +52,8 @@ from clip_debias.config import (
     get_concept_prompts,
 )
 from clip_debias.discovery import (
+    check_direction_flags,
+    combine_subspaces,
     load_prompt_file,
     direction_codes,
     load_direction_file,
@@ -342,6 +344,7 @@ def print_summary(all_results: List[dict]):
 
 def main():
     args = parse_args()
+    check_direction_flags(args)  # fail before any data or CLIP work
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device: {device}")
     if device == "cuda":
@@ -430,12 +433,17 @@ def main():
     dir_c = dir_cuts = None
     if args.dir_concepts:
         dir_c = load_direction_rows(args.dir_concepts, args.dir_rows)
-        parts = [subspace.float().cpu()] if subspace is not None else []
-        q, _ = torch.linalg.qr(torch.cat(parts + [dir_c]).T)
-        subspace = q.T.contiguous()
         print(
             f"  + {len(dir_c)} error direction(s) as concepts from {args.dir_concepts}"
         )
+    dd = (
+        load_direction_file(args.decor_dirs, args.decor_rows)
+        if args.decor_dirs
+        else None
+    )
+    subspace = combine_subspaces(subspace, dir_c, dd, args.decor_mode)
+    if dd is not None:
+        print(f"  decorrelation subspace from {args.decor_dirs} ({args.decor_mode})")
     print(f"  subspace shape: {tuple(subspace.shape)}")
 
     def concept_codes(v):
@@ -444,17 +452,6 @@ def main():
         if dir_c is not None:
             c = c + direction_codes(dir_c, v, dir_cuts, shift=len(prompt_pairs))
         return c
-
-    if args.decor_dirs:
-        dd = load_direction_file(args.decor_dirs, args.decor_rows)
-        if args.decor_mode == "add":
-            q, _ = torch.linalg.qr(torch.cat([subspace.float().cpu(), dd]).T)
-            dd = q.T.contiguous()
-        subspace = dd.to(subspace.dtype)
-        print(
-            f"  decorrelation subspace from {args.decor_dirs} ({args.decor_mode}): "
-            f"{tuple(subspace.shape)}"
-        )
 
     # ── Val pseudo-labels: label-free checkpoint selection (best_pseudo_wga.pt) ─
     print("\nEmbedding the val split with CLIP …")

@@ -85,7 +85,7 @@ else
     [ -f "$VOCAB" ] || { echo "no $VOCAB: run scripts/caption_vocab.sh first" >&2; exit 1; }
     VOCAB_ARGS=(--vocab_file "$VOCAB")
 fi
-ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true)
 if [ -z "$ERM" ] || [ ! -f "${ERM}epoch_01.pt" ]; then
     echo "no epoch_01.pt of the main ERM run (seed $SEED) for $TAG" >&2
     exit 1

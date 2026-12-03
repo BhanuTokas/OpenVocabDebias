@@ -261,12 +261,77 @@ def cluster_error_directions(
     return F.normalize(torch.stack(dirs), dim=-1), classes, ids, sizes
 
 
+def check_direction_flags(args) -> None:
+    """Fail fast, before any data or CLIP work, on training flag combinations
+    that cannot work (train.py and waterbirds_train.py):
+      --dir_concepts  its pseudo-group cutoffs are fitted on the train CLIP
+                      pass, which only runs with reweighting, GroupDRO, a
+                      fitted cutoff or a whitened eraser / decorrelation;
+      --dir_concepts with --decor_dirs --decor_mode replace  would take the
+                      directions out of the decorrelation subspace while their
+                      pseudo-group bits stay (use --decor_mode add)."""
+    if not getattr(args, "dir_concepts", None):
+        return
+    train_pass = (
+        args.eraser == "leace"
+        or args.align == "cka"
+        or args.repulse != "orth"
+        or args.group_reweight != "none"
+        or args.zs_cutoff != "zero"
+        or args.group_dro != "none"
+        or getattr(args, "lambda_promote", 0) > 0
+    )
+    if not train_pass:
+        raise SystemExit(
+            "--dir_concepts needs the train CLIP pass: add --group_reweight pseudo "
+            "(or a whitened --repulse / --eraser leace)"
+        )
+    if getattr(args, "decor_dirs", None) and args.decor_mode == "replace":
+        raise SystemExit(
+            "--dir_concepts with --decor_dirs --decor_mode replace would drop the "
+            "direction concepts from the decorrelation subspace; use --decor_mode add"
+        )
+
+
+def combine_subspaces(
+    prompt_subspace: torch.Tensor | None,
+    dir_concepts: torch.Tensor | None = None,
+    decor_dirs: torch.Tensor | None = None,
+    decor_mode: str = "replace",
+) -> torch.Tensor:
+    """The concept subspace a training run decorrelates from (train.py and
+    waterbirds_train.py): the prompt subspace (r, D) or None, plus the
+    --dir_concepts directions (orthonormalised together), then --decor_dirs
+    either in place of all of it (replace) or added to it (add)."""
+    subspace = prompt_subspace
+    if dir_concepts is not None:
+        parts = [subspace.float().cpu()] if subspace is not None else []
+        q, _ = torch.linalg.qr(torch.cat(parts + [dir_concepts.float()]).T)
+        subspace = q.T.contiguous()
+    if subspace is None:
+        raise ValueError("no concept: pass prompts or --dir_concepts")
+    if decor_dirs is not None:
+        dd = decor_dirs.float()
+        if decor_mode == "add":
+            q, _ = torch.linalg.qr(torch.cat([subspace.float().cpu(), dd]).T)
+            dd = q.T.contiguous()
+        elif decor_mode != "replace":
+            raise ValueError(f"decor_mode must be replace or add, got {decor_mode}")
+        subspace = dd.to(subspace.dtype)
+    return subspace
+
+
 def remove_class_direction(
     dirs: torch.Tensor, v: torch.Tensor, y: np.ndarray
 ) -> torch.Tensor:
     """Directions with the between-class mean difference projected out.  An
     error direction also points toward the other class, since misclassified
     images look like it; this keeps only what is not the class itself."""
+    y = np.asarray(y)
+    if set(np.unique(y).tolist()) != {0, 1}:
+        raise ValueError(
+            f"remove_class_direction needs binary labels 0 and 1, got {np.unique(y)}"
+        )
     c = v[y == 1].float().mean(0) - v[y == 0].float().mean(0)
     c = F.normalize(c, dim=0)
     return F.normalize(dirs - (dirs @ c)[:, None] * c, dim=-1)

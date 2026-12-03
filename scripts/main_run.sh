@@ -76,7 +76,7 @@ fi
 
 RUN="uv run --locked python"
 stage1_dir() {  # $1 = method dir of the stage-1 run
-    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1
+    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true
 }
 error_set() {   # $1 = stage-1 method dir, $2 = stage-1 checkpoint, $3 = output npz
     local d

@@ -50,7 +50,7 @@ after() { [ -n "$1" ] && echo "--dependency=afterok:$1" || true; }
 
 # 1  ERM (seed 42); main_run.sh keeps its epoch_01.pt
 J=""
-ERM=$(ls -d "checkpoints_main/$TAG/erm"/*/seed_42/*/ 2>/dev/null | tail -1)
+ERM=$(ls -d "checkpoints_main/$TAG/erm"/*/seed_42/*/ 2>/dev/null | tail -1 || true)
 if [ -n "$ERM" ] && [ -f "${ERM}epoch_01.pt" ]; then
     echo "1 ERM: found $ERM"
 else

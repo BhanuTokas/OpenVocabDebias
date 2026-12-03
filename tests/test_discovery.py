@@ -1,6 +1,7 @@
 """Error directions on synthetic embeddings with a planted bias."""
 
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -8,6 +9,8 @@ from build_caption_vocab import noun_phrases, pick
 from discover_biases import prompt_scores
 from clip_debias.discovery import (
     as_prompt,
+    check_direction_flags,
+    combine_subspaces,
     direction_scores,
     cluster_error_directions,
     direction_codes,
@@ -235,3 +238,41 @@ def test_wordnet_target_words_finds_kinds_and_parts_of_the_class():
     found = wordnet_target_words(vocab, ["bird"], wn=wn)
     assert {"pelican", "duck", "beak"} <= set(found)
     assert not {"forest", "ocean", "boat"} & set(found)
+
+
+def test_combine_subspaces_dirs_and_decor():
+    p = torch.eye(6)[:2]  # prompt subspace: e0, e1
+    d = F.normalize(torch.tensor([[1.0, 0, 1, 0, 0, 0]]), dim=-1)  # adds e2
+    s = combine_subspaces(p, d)
+    assert s.shape == (3, 6)
+    assert torch.allclose(s @ s.T, torch.eye(3), atol=1e-5)  # orthonormal
+    assert torch.linalg.matrix_rank(torch.cat([s, torch.eye(6)[:3]])) == 3  # spans e0..e2
+    dd = torch.eye(6)[5:6]
+    assert torch.equal(combine_subspaces(p, d, dd, "replace"), dd)
+    assert combine_subspaces(p, d, dd, "add").shape == (4, 6)
+    assert combine_subspaces(None, d).shape == (1, 6)  # directions only
+    with pytest.raises(ValueError):
+        combine_subspaces(None, None, dd)  # no concept at all
+
+
+def test_check_direction_flags():
+    from types import SimpleNamespace
+
+    base = dict(eraser="none", align="proj", repulse="orth", group_reweight="none",
+                zs_cutoff="zero", group_dro="none", decor_dirs=None, decor_mode="replace")
+    check_direction_flags(SimpleNamespace(**base, dir_concepts=None))  # nothing to check
+    with pytest.raises(SystemExit):  # no train CLIP pass for the cutoffs
+        check_direction_flags(SimpleNamespace(**base, dir_concepts="d.npz"))
+    ok = {**base, "group_reweight": "pseudo"}
+    check_direction_flags(SimpleNamespace(**ok, dir_concepts="d.npz"))
+    with pytest.raises(SystemExit):  # replace would drop the direction concepts
+        check_direction_flags(SimpleNamespace(**{**ok, "decor_dirs": "x.npz"}, dir_concepts="d.npz"))
+    check_direction_flags(
+        SimpleNamespace(**{**ok, "decor_dirs": "x.npz", "decor_mode": "add"}, dir_concepts="d.npz")
+    )
+
+
+def test_remove_class_direction_needs_binary_labels():
+    v = torch.randn(10, 4)
+    with pytest.raises(ValueError):
+        remove_class_direction(F.normalize(torch.randn(1, 4), dim=-1), v, np.zeros(10, int))

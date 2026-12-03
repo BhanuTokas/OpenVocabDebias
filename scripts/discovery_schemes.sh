@@ -84,7 +84,7 @@ else
 fi
 
 run_dir() {  # $1 = run label
-    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1
+    ls -d "$CKPT_BASE/$1"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true
 }
 
 if [ "$STAGE" = train ]; then
@@ -154,7 +154,7 @@ elif [ "$STAGE" = discover ]; then
             fi
         done
         if [ "$NAME" = ep1 ]; then
-            ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+            ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true)
             if [ -n "$ERM" ] && [ -f "${ERM}epoch_01.pt" ]; then
                 OUT=$RES_BASE/ep1_in_sample.json
                 $RUN discover_biases.py "$ERM" --ckpt epoch_01.pt "${DISC[@]}" --out "$OUT"

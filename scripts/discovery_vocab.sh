@@ -49,7 +49,7 @@ else
     echo "DATASET must be wb or celeba" >&2
     exit 1
 fi
-ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true)
 if [ -z "$ERM" ] || [ ! -f "${ERM}epoch_01.pt" ]; then
     echo "no epoch_01.pt of the main ERM run (seed $SEED) for $TAG" >&2
     exit 1

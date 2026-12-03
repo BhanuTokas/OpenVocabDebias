@@ -67,7 +67,7 @@ else
 fi
 
 fold_dir() {  # $1 = split seed, $2 = fold
-    ls -d "$CKPT_BASE/s$1_f$2"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1
+    ls -d "$CKPT_BASE/s$1_f$2"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true
 }
 DISC=(--prompted none --report_truth "${DATA_ARGS[@]}" --num_workers "$WORKERS")
 
@@ -95,7 +95,7 @@ elif [ "$STAGE" = discover ]; then
             "${DISC[@]}" --out "$RES_BASE/cf_k${K}_s${S}.json"
         OUTS+=("$RES_BASE/cf_k${K}_s${S}.json")
     done
-    ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1)
+    ERM=$(ls -d "./checkpoints_${ROOT}/${TAG}/erm"/*/seed_"$SEED"/*/ 2>/dev/null | tail -1 || true)
     if [ -n "$ERM" ] && [ -f "${ERM}epoch_01.pt" ]; then
         $RUN discover_biases.py "$ERM" --split train --ckpt epoch_01.pt "${DISC[@]}" \
             --out "$RES_BASE/erm_ep1_train.json"
