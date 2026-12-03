@@ -246,7 +246,9 @@ def test_combine_subspaces_dirs_and_decor():
     s = combine_subspaces(p, d)
     assert s.shape == (3, 6)
     assert torch.allclose(s @ s.T, torch.eye(3), atol=1e-5)  # orthonormal
-    assert torch.linalg.matrix_rank(torch.cat([s, torch.eye(6)[:3]])) == 3  # spans e0..e2
+    assert (
+        torch.linalg.matrix_rank(torch.cat([s, torch.eye(6)[:3]])) == 3
+    )  # spans e0..e2
     dd = torch.eye(6)[5:6]
     assert torch.equal(combine_subspaces(p, d, dd, "replace"), dd)
     assert combine_subspaces(p, d, dd, "add").shape == (4, 6)
@@ -258,21 +260,37 @@ def test_combine_subspaces_dirs_and_decor():
 def test_check_direction_flags():
     from types import SimpleNamespace
 
-    base = dict(eraser="none", align="proj", repulse="orth", group_reweight="none",
-                zs_cutoff="zero", group_dro="none", decor_dirs=None, decor_mode="replace")
-    check_direction_flags(SimpleNamespace(**base, dir_concepts=None))  # nothing to check
+    base = dict(
+        eraser="none",
+        align="proj",
+        repulse="orth",
+        group_reweight="none",
+        zs_cutoff="zero",
+        group_dro="none",
+        decor_dirs=None,
+        decor_mode="replace",
+    )
+    check_direction_flags(
+        SimpleNamespace(**base, dir_concepts=None)
+    )  # nothing to check
     with pytest.raises(SystemExit):  # no train CLIP pass for the cutoffs
         check_direction_flags(SimpleNamespace(**base, dir_concepts="d.npz"))
     ok = {**base, "group_reweight": "pseudo"}
     check_direction_flags(SimpleNamespace(**ok, dir_concepts="d.npz"))
     with pytest.raises(SystemExit):  # replace would drop the direction concepts
-        check_direction_flags(SimpleNamespace(**{**ok, "decor_dirs": "x.npz"}, dir_concepts="d.npz"))
+        check_direction_flags(
+            SimpleNamespace(**{**ok, "decor_dirs": "x.npz"}, dir_concepts="d.npz")
+        )
     check_direction_flags(
-        SimpleNamespace(**{**ok, "decor_dirs": "x.npz", "decor_mode": "add"}, dir_concepts="d.npz")
+        SimpleNamespace(
+            **{**ok, "decor_dirs": "x.npz", "decor_mode": "add"}, dir_concepts="d.npz"
+        )
     )
 
 
 def test_remove_class_direction_needs_binary_labels():
     v = torch.randn(10, 4)
     with pytest.raises(ValueError):
-        remove_class_direction(F.normalize(torch.randn(1, 4), dim=-1), v, np.zeros(10, int))
+        remove_class_direction(
+            F.normalize(torch.randn(1, 4), dim=-1), v, np.zeros(10, int)
+        )
