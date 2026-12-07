@@ -19,7 +19,8 @@
 #                 eval "$(python scripts/summarize_main.py --select)"
 #                 BAM is skipped for a tag without BAM_AUX_<tag>
 #
-# DATASETS (default "wb celeba"), BACKBONES (default "resnet18 resnet50"),
+# DATASETS (default "wb celeba"), BACKBONES (default "resnet18 resnet50";
+# vit_b_16 also works, e.g. BACKBONES=vit_b_16 PHASE=grid),
 # CELEBA_ROOT (needed for celeba), ROOT (default main), DRY_RUN=1 to print only.
 # Methods and outputs: scripts/main_run.sh and scripts/main_posthoc.sh.
 set -euo pipefail
@@ -75,6 +76,9 @@ for DATASET in $DATASETS; do
             wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=15 ;;
             celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00; LAMBDA=10 ;;
             celeba_resnet50) T_ERM=24:00:00; T_CLIP=48:00:00; LAMBDA=10 ;;
+            wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00; LAMBDA=10 ;;  # λ not tuned
+            celeba_vit_b_16) T_ERM=48:00:00; T_CLIP=72:00:00; LAMBDA=10 ;;
+            *) echo "no wall times for $TAG" >&2; exit 1 ;;
         esac
         if [ "$PHASE" = extend ]; then
             v=JTT_LR_$TAG; JTT_LRS=${!v:?set $v}

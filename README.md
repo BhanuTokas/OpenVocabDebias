@@ -52,7 +52,10 @@ It submits four dependent jobs, skipping any whose output exists: ERM (seed
 42), BLIP-2 captions of train images, discovery, then training + test
 evaluation for seeds 42 123 456. `VOCAB_SRC=builtin` skips the captioning and
 uses the built-in phrase list (as good on Waterbirds, a little worse on CelebA).
-The SLURM header in `scripts/*.sh` is for ASU Sol (`-p public -G a100:1`);
+`BACKBONE=resnet50` or `BACKBONE=vit_b_16` runs the same recipe on another
+backbone (its own ERM errors, captions and discovered pair; λ defaults to the
+main table's, 15 for Waterbirds ResNet-50). ViT-B/16 is untested so far: it
+uses the ResNet learning rate (AdamW 1e-4) and λ 10 untuned. The SLURM header in `scripts/*.sh` is for ASU Sol (`-p public -G a100:1`);
 change it for another cluster.
 
 Results (worst-group accuracy on test at `best_pseudo_wga.pt`, mean ± sample

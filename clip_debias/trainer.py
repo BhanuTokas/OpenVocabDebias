@@ -208,7 +208,7 @@ class Trainer:
         if cfg.bam_aux > 0:
             if n_train is None:
                 raise ValueError("bam_aux needs n_train")
-            n_cls = model.backbone.fc.out_features
+            n_cls = model.head.out_features
             self.bam_b = nn.Parameter(torch.zeros(n_train, n_cls, device=self.device))
             # Plain SGD for the auxiliaries, as in BAM: under Adam the per-example
             # step is ~lr whatever λ is, so λ has no effect (identical runs for

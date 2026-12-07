@@ -10,11 +10,11 @@ once on the login node after a `git pull`, before array jobs.
 
 | Script | Purpose |
 |---|---|
-| `auto_debias.sh` (login node) | the whole recommended recipe: ERM → captions → discovery → training, 3 seeds |
+| `auto_debias.sh` (login node) | the whole recommended recipe: ERM → captions → discovery → training, 3 seeds; `BACKBONE` resnet18 / resnet50 / vit_b_16 |
 | `main_run.sh` | one training run per array task; `METHOD=erm` is the ERM whose `epoch_01.pt` discovery reads |
 | `caption_vocab.sh` | BLIP-2 caption vocabulary (`build_caption_vocab.py`) → `results_captions/<tag>/vocab.txt` |
 | `caption_prompts.sh` | discovery: `FILTER` wordnet/words/partial, `VOCAB_SRC` captions/builtin, `NAMING` corr/cosine; most-errors class accepted → `*_most.json` |
-| `train_confirmed.sh` | training on an accepted pair (`PROMPTS`) or a direction (`DIR_CONCEPTS`), 3 seeds, + test evaluation |
+| `train_confirmed.sh` | training on an accepted pair (`PROMPTS`) or a direction (`DIR_CONCEPTS`), 3 seeds, + test evaluation; `BACKBONE`, `LAMBDA` (default 10) |
 | `eval_8group.sh` | CelebA: score finished runs over 8 (Blond, Male, Young) groups |
 
 ## Main tables (baselines)
