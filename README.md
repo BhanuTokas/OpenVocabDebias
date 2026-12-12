@@ -70,6 +70,15 @@ sd over seeds 42 123 456):
 | Automatic, cosine naming instead | .800 ± .030 | .843 ± .031 | .778 ± .070 |
 | Automatic, direction only (no words) | .734 ± .011 | .830 ± .059 | .716 ± .084 |
 
+Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
+
+| | Waterbirds | CelebA, 4 groups | CelebA, 8 groups |
+|---|---|---|---|
+| ResNet-50 ERM | .823 | .541 | |
+| ResNet-50 hand-written prompts (main tables) | .900 | .869 | |
+| **ResNet-50 automatic** (WB λ 15) | **.891 ± .005** | **.888 ± .010** | **.807 ± .005** |
+| ViT-B/16 automatic (lr and λ untuned) | .826 ± .048 | | |
+
 Automatic discovery matches hand-written prompts within seed noise. Naming the
 direction in words is what makes it work: the raw direction mixes the bias
 with the class (details in [docs/discovery.md](docs/discovery.md)).
