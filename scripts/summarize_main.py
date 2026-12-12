@@ -102,7 +102,8 @@ def main():
     base = f"results_{a.root}"
     keys = ["worst_group_acc", "task_test_acc"]
 
-    for tag_dir in sorted(glob.glob(f"{base}/*_resnet*")):
+    tag_dirs = glob.glob(f"{base}/*_resnet*") + glob.glob(f"{base}/*_vit*")
+    for tag_dir in sorted(d for d in tag_dirs if os.path.isdir(d)):
         tag = os.path.basename(tag_dir)
         methods = {
             os.path.basename(d): d
