@@ -77,7 +77,9 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 | ResNet-50 ERM | .823 | .541 | |
 | ResNet-50 hand-written prompts (main tables) | .900 | .869 | |
 | **ResNet-50 automatic** (WB λ 15) | **.891 ± .005** | **.888 ± .010** | **.807 ± .005** |
-| ViT-B/16 automatic (lr and λ untuned) | .826 ± .048 | | |
+| ViT-B/16 ERM | .746 | | |
+| ViT-B/16 hand-written prompts (main tables, λ 10) | .878 ± .020 | | |
+| ViT-B/16 automatic (λ 10) | .826 ± .048 | | |
 
 Automatic discovery matches hand-written prompts within seed noise. Naming the
 direction in words is what makes it work: the raw direction mixes the bias
