@@ -75,13 +75,22 @@ def val_score(method_dir):
 
 
 def eval_rows(method_dir):
+    """One row per seed: a seed retrained into the same folder (e.g. by
+    scripts/auto_debias.sh) leaves several runs, and eval_checkpoints.py appends
+    a row per run each time; keep the newest run's (timestamped run_dir) last row."""
     out = []
     for f in glob.glob(f"{method_dir}/seed_*/eval_summary.csv"):
-        out += [
+        rows = [
             r
             for r in csv.DictReader(open(f))
             if r["checkpoint"] == "best_pseudo_wga.pt"
         ]
+        by_seed = {}
+        for r in rows:  # later rows (newer evals) win within a run
+            s = r.get("seed")
+            if s not in by_seed or r.get("run_dir", "") >= by_seed[s].get("run_dir", ""):
+                by_seed[s] = r
+        out += by_seed.values()
     return out
 
 
