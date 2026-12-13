@@ -88,7 +88,9 @@ def eval_rows(method_dir):
         by_seed = {}
         for r in rows:  # later rows (newer evals) win within a run
             s = r.get("seed")
-            if s not in by_seed or r.get("run_dir", "") >= by_seed[s].get("run_dir", ""):
+            if s not in by_seed or r.get("run_dir", "") >= by_seed[s].get(
+                "run_dir", ""
+            ):
                 by_seed[s] = r
         out += by_seed.values()
     return out
