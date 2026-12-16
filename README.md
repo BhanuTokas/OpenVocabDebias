@@ -66,10 +66,29 @@ sd over seeds 42 123 456):
 |---|---|---|---|
 | ERM | .687 | .587 | |
 | Hand-written prompts (ours, main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 |
-| **Automatic: captions + WordNet** | **.835 ± .035** | **.889 ± .010** | **.795 ± .029** |
+| **Automatic: captions + WordNet** (2 runs per seed) | **.830 ± .028** | **.874 ± .029** | .795 ± .029 (first run) |
 | Automatic: built-in list + WordNet | .829 ± .022 | | |
 | Automatic, cosine naming instead | .800 ± .030 | .843 ± .031 | .778 ± .070 |
 | Automatic, direction only (no words) | .734 ± .011 | .830 ± .059 | .716 ± .084 |
+
+The recommended recipe was trained twice with the same discovered pair: the two
+3-seed means were .835 and .825 on Waterbirds, .889 and .860 on CelebA, and one
+CelebA seed moved by .078. Training is not deterministic (AMP), so do not read
+much into gaps of a few hundredths between 3-seed means.
+
+Component ablation (`scripts/ablate_components.sh`, same pair; "full" is the
+second run; paired t over 3 seeds, significant above 4.3):
+
+| | Waterbirds | CelebA, 4 groups |
+|---|---|---|
+| full recipe | .825 ± .027 | .860 ± .037 |
+| no decorrelation | .747 ± .012 (t -4.7) | .819 ± .056 (t -1.1) |
+| no reweighting | .554 ± .086 (t -6.5) | .517 ± .071 (t -5.5) |
+| no whitening (raw CLIP scores) | .832 ± .028 (t 0.2) | .852 ± .031 (t -0.4) |
+
+Reweighting matters most, decorrelation adds to it, and whitening has no
+measurable effect. λ on Waterbirds (1 / 5 / 10 / 20 / 50): .804 / .832 / .825 /
+.856 / .839, flat within seed noise from 5 to 50.
 
 Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 
@@ -85,8 +104,8 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 On the ResNets, automatic discovery matches hand-written prompts within seed
 noise. On ViT-B/16 it averages .029 lower over 5 paired seeds, which is not
 significant (t = -1.67) but does not rule out a real gap. Naming the
-direction in words is what makes it work: the raw direction mixes the bias
-with the class (details in [docs/discovery.md](docs/discovery.md)).
+direction in words clearly helps on Waterbirds, where the raw direction is only
+partly aligned with the bias; on CelebA the gain is within seed noise (details in [docs/discovery.md](docs/discovery.md)).
 
 ### Without SLURM
 

@@ -109,7 +109,9 @@ Fully automatic (most-errors class, nothing reviewed):
 | Variant | WB | CelebA 4 groups | CelebA 8 groups | CelebA overall acc |
 |---|---|---|---|---|
 | hand-written prompts (main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 | .915 |
-| **captions + WordNet, correlation naming** | **.835 ± .035** | **.889 ± .010** | **.795 ± .029** | .905 |
+| **captions + WordNet, correlation naming**, first run | **.835 ± .035** | **.889 ± .010** | **.795 ± .029** | .905 |
+| the same, second run (same pair) | .825 ± .027 | .860 ± .037 | | .921 |
+| the same, both runs | .830 ± .028 | .874 ± .029 | | |
 | built-in list + WordNet | .829 ± .022 | | | |
 | captions + WordNet, cosine naming | .800 ± .030 | .843 ± .031 | .778 ± .070 | .925 |
 | direction only, no words (`DIR_CONCEPTS`) | .734 ± .011 | .830 ± .059 | .716 ± .084 | .923 |
@@ -123,12 +125,15 @@ beautiful woman, woman, gold dress, red heart" (.978 for gender).
 ### Why words beat the raw direction
 
 On WB the most-errors direction (waterbird class) correlates with place (−.82)
-and almost as much with the class itself (−.81): the error set holds the 56
-waterbirds on land and about as many odd-looking waterbirds on water, so the
-direction mixes background and bird appearance. Cutting its score in two gives
+and almost as much with the class itself (−.81). Most of that class's 113
+errors are not background errors: 81% are waterbirds on water (97% among the
+correct ones), so the direction mixes background and bird appearance. Within the
+class it correlates with place at −.35, against −.49 for the named pair, and
+92% of its length remains after the pair is projected out
+(`scripts/error_geometry.py`; the errors form no clear clusters). Cutting its score in two gives
 poor pseudo-groups (worst cell .511), and training on it gives .734. The named
 pair keeps only the background, because the WordNet filter removed every bird
-word, and trains to .835. The worst-cell accuracy of a pair or a direction as a
+word, and trains to .830 (both runs). The worst-cell accuracy of a pair or a direction as a
 labeller of the true bias, printed by discovery with `--report_truth`,
 predicted the order of the trained runs in every comparison.
 
@@ -141,7 +146,7 @@ predicted the order of the trained runs in every comparison.
   with Young correlation +.30 does appear once gender is removed, but it is
   small and its names are mostly noise.
 - **Adding hand-written Young prompts** to the discovered gender pair lowered
-  4-group WGA (.830 vs .889).
+  4-group WGA (.830 vs .874 over both runs), within seed noise.
 
 ## Analysis tools
 
