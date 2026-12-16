@@ -54,9 +54,10 @@ evaluation for seeds 42 123 456. `VOCAB_SRC=builtin` skips the captioning and
 uses the built-in phrase list (as good on Waterbirds, a little worse on CelebA).
 `BACKBONE=resnet50` or `BACKBONE=vit_b_16` runs the same recipe on another
 backbone (its own ERM errors, captions and discovered pair; λ defaults to the
-main table's, 15 for Waterbirds ResNet-50). ViT-B/16 is untested so far: it
-uses the ResNet learning rate (AdamW 1e-4) and λ 10 untuned. The SLURM header in `scripts/*.sh` is for ASU Sol (`-p public -G a100:1`);
-change it for another cluster.
+main table's, 15 for Waterbirds ResNet-50). ViT-B/16 uses the
+ResNet learning rate (AdamW 1e-4) and λ 10, both untuned. The SLURM header in
+`scripts/*.sh` is for ASU Sol (`-p public -G a100:1`); change it for another
+cluster.
 
 Results (worst-group accuracy on test at `best_pseudo_wga.pt`, mean ± sample
 sd over seeds 42 123 456):
@@ -78,10 +79,12 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 | ResNet-50 hand-written prompts (main tables) | .900 | .869 | |
 | **ResNet-50 automatic** (WB λ 15) | **.891 ± .005** | **.888 ± .010** | **.807 ± .005** |
 | ViT-B/16 ERM | .746 | | |
-| ViT-B/16 hand-written prompts (main tables, λ 10) | .878 ± .020 | | |
-| ViT-B/16 automatic (λ 10) | .826 ± .048 | | |
+| ViT-B/16 hand-written prompts (λ 10, 5 seeds) | .871 ± .017 | | |
+| ViT-B/16 automatic (λ 10, 5 seeds) | .842 ± .041 | | |
 
-Automatic discovery matches hand-written prompts within seed noise. Naming the
+On the ResNets, automatic discovery matches hand-written prompts within seed
+noise. On ViT-B/16 it averages .029 lower over 5 paired seeds, which is not
+significant (t = -1.67) but does not rule out a real gap. Naming the
 direction in words is what makes it work: the raw direction mixes the bias
 with the class (details in [docs/discovery.md](docs/discovery.md)).
 
