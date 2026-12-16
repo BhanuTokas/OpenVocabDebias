@@ -66,7 +66,7 @@ sd over seeds 42 123 456):
 |---|---|---|---|
 | ERM | .687 | .587 | |
 | Hand-written prompts (ours, main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 |
-| **Automatic: captions + WordNet** (2 runs per seed) | **.830 ± .028** | **.874 ± .029** | .795 ± .029 (first run) |
+| **Automatic: captions + WordNet** (2 runs per seed) | **.830 ± .028** | **.874 ± .029** | **.794 ± .033** |
 | Automatic: built-in list + WordNet | .829 ± .022 | | |
 | Automatic, cosine naming instead | .800 ± .030 | .843 ± .031 | .778 ± .070 |
 | Automatic, direction only (no words) | .734 ± .011 | .830 ± .059 | .716 ± .084 |
@@ -88,7 +88,9 @@ second run; paired t over 3 seeds, significant above 4.3):
 
 Reweighting matters most, decorrelation adds to it, and whitening has no
 measurable effect. λ on Waterbirds (1 / 5 / 10 / 20 / 50): .804 / .832 / .825 /
-.856 / .839, flat within seed noise from 5 to 50.
+.856 / .839, flat within seed noise from 5 to 50. λ 10 was fixed, not tuned: the
+label-free criterion (val pseudo-group WGA: .760 / .779 / .772 / .812 / .813)
+favours 20 to 50.
 
 Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 
@@ -97,7 +99,7 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 | ResNet-50 ERM | .823 | .541 | |
 | ResNet-50 hand-written prompts (main tables) | .900 | .869 | |
 | **ResNet-50 automatic** (WB λ 15) | **.891 ± .005** | **.888 ± .010** | **.807 ± .005** |
-| ViT-B/16 ERM | .746 | | |
+| ViT-B/16 ERM | .738 | | |
 | ViT-B/16 hand-written prompts (λ 10, 5 seeds) | .871 ± .017 | | |
 | ViT-B/16 automatic (λ 10, 5 seeds) | .842 ± .041 | | |
 

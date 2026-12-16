@@ -111,7 +111,7 @@ Fully automatic (most-errors class, nothing reviewed):
 | hand-written prompts (main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 | .915 |
 | **captions + WordNet, correlation naming**, first run | **.835 ± .035** | **.889 ± .010** | **.795 ± .029** | .905 |
 | the same, second run (same pair) | .825 ± .027 | .860 ± .037 | | .921 |
-| the same, both runs | .830 ± .028 | .874 ± .029 | | |
+| the same, both runs | .830 ± .028 | .874 ± .029 | .794 ± .033 | |
 | built-in list + WordNet | .829 ± .022 | | | |
 | captions + WordNet, cosine naming | .800 ± .030 | .843 ± .031 | .778 ± .070 | .925 |
 | direction only, no words (`DIR_CONCEPTS`) | .734 ± .011 | .830 ± .059 | .716 ± .084 | .923 |
