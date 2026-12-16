@@ -15,6 +15,7 @@ once on the login node after a `git pull`, before array jobs.
 | `caption_vocab.sh` | BLIP-2 caption vocabulary (`build_caption_vocab.py`) → `results_captions/<tag>/vocab.txt` |
 | `caption_prompts.sh` | discovery: `FILTER` wordnet/words/partial, `VOCAB_SRC` captions/builtin, `NAMING` corr/cosine; most-errors class accepted → `*_most.json` |
 | `train_confirmed.sh` | training on an accepted pair (`PROMPTS`) or a direction (`DIR_CONCEPTS`), 3 seeds, + test evaluation; `BACKBONE`, `LAMBDA` (default 10) |
+| `ablate_components.sh` | component ablation on the discovered pair (no decorrelation / no reweighting / no whitening), 3 seeds each; read with `summarize_ablation.py` |
 | `eval_8group.sh` | CelebA: score finished runs over 8 (Blond, Male, Young) groups |
 
 ## Main tables (baselines)
