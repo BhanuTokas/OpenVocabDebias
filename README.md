@@ -60,19 +60,19 @@ ResNet learning rate (AdamW 1e-4) and λ 10, both untuned. The SLURM header in
 cluster.
 
 Results (worst-group accuracy on test at `best_pseudo_wga.pt`, mean ± sample
-sd over seeds 42 123 456):
+sd; seeds 42 123 456, or also 789 1011 where 5 seeds is said):
 
 | | Waterbirds | CelebA, 4 groups (Blond × Male) | CelebA, 8 groups (× Young) |
 |---|---|---|---|
 | ERM | .687 | .587 | |
-| Hand-written prompts (ours, main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 |
-| **Automatic: captions + WordNet** (2 runs per seed) | **.830 ± .028** | **.874 ± .029** | **.794 ± .033** |
+| Hand-written prompts (ours), 5 seeds | .853 ± .023 | .870 ± .028 | .791 ± .016 (3 seeds) |
+| **Automatic: captions + WordNet**, 5 seeds | **.834 ± .016** | **.869 ± .020** | .794 ± .033 (3 seeds) |
 | Automatic: built-in list + WordNet | .829 ± .022 | | |
 | Automatic, cosine naming instead | .800 ± .030 | .843 ± .031 | .778 ± .070 |
 | Automatic, direction only (no words) | .734 ± .011 | .830 ± .059 | .716 ± .084 |
 
-The recommended recipe was trained twice with the same discovered pair: the two
-3-seed means were .835 and .825 on Waterbirds, .889 and .860 on CelebA, and one
+The automatic row averages two runs each of seeds 42 123 456, trained with the
+same discovered pair: the two 3-seed means were .835 and .825 on Waterbirds, .889 and .860 on CelebA, and one
 CelebA seed moved by .078. Training is not deterministic (AMP), so do not read
 much into gaps of a few hundredths between 3-seed means.
 
@@ -99,13 +99,16 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 | ResNet-50 ERM | .823 | .541 | |
 | ResNet-50 hand-written prompts (main tables) | .900 | .869 | |
 | **ResNet-50 automatic** (WB λ 15) | **.891 ± .005** | **.888 ± .010** | **.807 ± .005** |
-| ViT-B/16 ERM | .738 | | |
-| ViT-B/16 hand-written prompts (λ 10, 5 seeds) | .871 ± .017 | | |
-| ViT-B/16 automatic (λ 10, 5 seeds) | .842 ± .041 | | |
+| ViT-B/16 ERM | .738 | .528 (1 seed) | |
+| ViT-B/16 hand-written prompts (λ 10; WB 5 seeds) | .871 ± .017 | .883 ± .006 | |
+| **ViT-B/16 automatic** (λ 10; WB 5 seeds) | **.842 ± .041** | **.891 ± .019** | |
 
-On the ResNets, automatic discovery matches hand-written prompts within seed
-noise. On ViT-B/16 it averages .029 lower over 5 paired seeds, which is not
-significant (t = -1.67) but does not rule out a real gap. Naming the
+Automatic minus hand-written prompts, paired by seed: no gap on CelebA (-.001 /
++.020 / +.009 on R18 / R50 / ViT), but slightly lower on Waterbirds on every
+backbone (-.020 / -.009 / -.029). No single Waterbirds gap is significant; over
+all 13 pairs it is -.021 (t = -2.4), so a small real cost there is likely. The
+discovered pair itself is stable: ERM seeds 42, 123 and 456 name nearly the same
+Waterbirds phrases. Naming the
 direction in words clearly helps on Waterbirds, where the raw direction is only
 partly aligned with the bias; on CelebA the gain is within seed noise (details in [docs/discovery.md](docs/discovery.md)).
 
