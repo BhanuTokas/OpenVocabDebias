@@ -50,8 +50,8 @@ case $TAG in   # wall times: ERM / training with the CLIP loss (as scripts/submi
     wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00; LAM=15 ;;
     wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00; LAM=10 ;;
     celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00; LAM=10 ;;
-    celeba_resnet50) T_ERM=24:00:00; T_CLIP=48:00:00; LAM=10 ;;
-    celeba_vit_b_16) T_ERM=48:00:00; T_CLIP=72:00:00; LAM=10 ;;
+    celeba_resnet50) T_ERM=08:00:00; T_CLIP=12:00:00; LAM=10 ;;
+    celeba_vit_b_16) T_ERM=08:00:00; T_CLIP=12:00:00; LAM=10 ;;
     *) echo "BACKBONE must be resnet18, resnet50 or vit_b_16" >&2; exit 1 ;;
 esac
 LAMBDA=${LAMBDA:-$LAM}
