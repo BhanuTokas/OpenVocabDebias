@@ -316,6 +316,9 @@ class DebiasingConfig:
     # in error_set by upweight; BAM stage 1 adds bam_aux · b_i to the logits.
     group_dro: str = "none"
     dro_eta: float = 0.01
+    zs_normalize: bool = (
+        False  # pseudo-labels: re-normalise mean prompt embeddings (B2T)
+    )
     error_set: str = ""
     upweight: float = 1.0
     bam_aux: float = 0.0

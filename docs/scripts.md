@@ -26,6 +26,20 @@ once on the login node after a `git pull`, before array jobs.
 | `main_run.sh`, `main_posthoc.sh` | the training jobs and the post-hoc ones (DFR, AFR, frozen-CLIP probes) it submits |
 | `summarize_main.py` | tables (population sd) and `--select` of hyperparameters |
 
+## Bias-discovery baselines
+
+Bias-to-Text (B2T, Kim et al., CVPR 2024), after the official code. Same as
+there: errors of the trained ERM on val, YAKE keywords per class, the CLIP
+score, the 80 templates and GroupDRO on the inferred groups. Shared with DOVE
+instead: BLIP-2 captions (official: ClipCap), CLIP ViT-B/32 pseudo-labels (RN50),
+and the optimiser, epochs and label-free checkpoint selection of the main tables.
+
+| Script | Purpose |
+|---|---|
+| `b2t_discover.sh` | keywords and prompt files (`b2t_discover.py`) → `results_b2t/<tag>/` |
+| `b2t_train.sh` | `VARIANT=auto` (keywords as found), `wordnet` (after DOVE's class-word filter) or `paper` (the groups the authors chose by hand); trainers GroupDRO, GroupDRO with strong weight decay, DOVE's; 3 seeds each |
+| `summarize_b2t.py` | keywords, how well they label the true bias, WGA next to DOVE |
+
 ## Discovery analyses
 
 | Script | Purpose |

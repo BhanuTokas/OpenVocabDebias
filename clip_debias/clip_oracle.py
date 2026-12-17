@@ -87,6 +87,13 @@ class CLIPOracle:
     @torch.no_grad()
     def encode_text(self, texts: List[str]) -> torch.Tensor:
         """(N, D) unit-normalised text embeddings."""
+        if len(texts) > 512:  # thousands of prompts (B2T) overflow GPU memory
+            return torch.cat(
+                [
+                    self.encode_text(texts[i : i + 512])
+                    for i in range(0, len(texts), 512)
+                ]
+            )
         if self.model_type == "open_clip":
             feats = self.model.encode_text(self.tokenizer(texts).to(self.device))
             return F.normalize(feats.float(), dim=-1)
@@ -382,12 +389,16 @@ def concept_margin(
     prompts_pos: List[str],
     prompts_neg: List[str],
     v_i: torch.Tensor,
+    normalize: bool = False,
 ) -> torch.Tensor:
     """(N,) CLIP zero-shot concept score: V_I · (mean positive − mean negative
-    prompt embedding)."""
-    d = oracle.encode_text(prompts_pos).mean(0) - oracle.encode_text(prompts_neg).mean(
-        0
-    )
+    prompt embedding).  normalize: re-normalise the two means first (the usual
+    prompt-ensemble classifier, used by the official B2T code)."""
+    p = oracle.encode_text(prompts_pos).mean(0)
+    n = oracle.encode_text(prompts_neg).mean(0)
+    if normalize:
+        p, n = F.normalize(p, dim=0), F.normalize(n, dim=0)
+    d = p - n
     return (v_i.to(d.device).float() @ d.float()).cpu()
 
 
@@ -434,11 +445,13 @@ def zeroshot_concept_labels(
     prompts_neg: List[str],
     v_i: torch.Tensor,
     cutoff: float = 0.0,
+    normalize: bool = False,
 ) -> torch.Tensor:
     """CLIP zero-shot concept prediction: 1 if the concept score exceeds
     `cutoff` (0: V_I is closer to the mean positive prompt embedding than to
     the mean negative one)."""
-    return (concept_margin(oracle, prompts_pos, prompts_neg, v_i) > cutoff).long()
+    margin = concept_margin(oracle, prompts_pos, prompts_neg, v_i, normalize)
+    return (margin > cutoff).long()
 
 
 def zeroshot_concept_codes(
@@ -446,6 +459,7 @@ def zeroshot_concept_codes(
     prompt_pairs: List[Tuple[List[str], List[str]]],
     v_i: torch.Tensor,
     cutoffs: Sequence[float] | None = None,
+    normalize: bool = False,
 ) -> torch.Tensor:
     """Joint zero-shot concept code sum_j 2^j * c_j over several attributes
     (attribute j = prompt_pairs[j], cut at cutoffs[j], default 0); one
@@ -453,7 +467,9 @@ def zeroshot_concept_codes(
     cutoffs = list(cutoffs) if cutoffs else [0.0] * len(prompt_pairs)
     code = torch.zeros(len(v_i), dtype=torch.long)
     for j, (pos, neg) in enumerate(prompt_pairs):
-        code += zeroshot_concept_labels(oracle, pos, neg, v_i, cutoffs[j]) << j
+        code += (
+            zeroshot_concept_labels(oracle, pos, neg, v_i, cutoffs[j], normalize) << j
+        )
     return code
 
 

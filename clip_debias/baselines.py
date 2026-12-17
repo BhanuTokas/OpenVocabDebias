@@ -142,6 +142,12 @@ def add_baseline_args(parser) -> None:
         "('pseudo', label-free; B2T-style) or the dataset ('oracle', reference). "
         "Adds '_dro-<mode>'.",
     )
+    g.add_argument(
+        "--zs_normalize",
+        action="store_true",
+        help="pseudo-labels: re-normalise each side's mean prompt embedding, as the "
+        "official B2T code does. Adds '_zsnorm'.",
+    )
     g.add_argument("--dro_eta", type=float, default=0.01, help="GroupDRO step size")
     g.add_argument(
         "--error_set",
@@ -200,6 +206,9 @@ def apply_baseline_args(cfg, args):
         cfg.run_name += f"_dro-{args.group_dro}"
         if args.dro_eta != 0.01:
             cfg.run_name += f"_eta{args.dro_eta:g}"
+    if args.zs_normalize:
+        cfg.zs_normalize = True
+        cfg.run_name += "_zsnorm"
     if args.error_set:
         cfg.error_set, cfg.upweight = args.error_set, args.upweight
         cfg.run_name += f"_up{args.upweight:g}-{Path(args.error_set).stem}"

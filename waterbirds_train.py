@@ -504,7 +504,7 @@ def main():
 
     def concept_codes(v):
         """Pseudo-concept code: prompted attributes, then the direction bits."""
-        c = zeroshot_concept_codes(oracle, prompt_pairs, v, cutoffs)
+        c = zeroshot_concept_codes(oracle, prompt_pairs, v, cutoffs, args.zs_normalize)
         if dir_c is not None:
             c = c + direction_codes(dir_c, v, dir_cuts, shift=len(prompt_pairs))
         return c

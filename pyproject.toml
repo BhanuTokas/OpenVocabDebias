@@ -19,6 +19,7 @@ dependencies = [
     "sentencepiece>=0.2.2",
     "protobuf>=7.36.2",
     "open-clip-torch>=3.3.0",
+    "yake==0.4.8",
 ]
 
 [tool.uv]
