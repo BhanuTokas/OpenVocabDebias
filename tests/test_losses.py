@@ -1,5 +1,6 @@
 """Losses on synthetic batches: values at known extremes, AMP-safe dtypes."""
 
+import numpy as np
 import torch
 
 from clip_debias.losses import cka_alignment_loss, decorrelation_loss, promotion_loss
@@ -12,6 +13,22 @@ def test_decorrelation_floor_for_independent_inputs():
         torch.randn(B, d, generator=g), torch.randn(B, r, generator=g)
     )
     assert loss < 3 * r / B  # floor is about r / B
+
+
+def test_decorrelation_is_sum_over_concepts_of_mean_over_features():
+    """The reduction the paper states: L = sum_k (1/d) sum_j corr(E_j, z_k)^2,
+    with corr the Pearson correlation over the batch (np.corrcoef)."""
+    g = torch.Generator().manual_seed(0)
+    B, d, r = 256, 6, 3
+    z = torch.randn(B, r, generator=g)
+    # features with different correlations to different scores
+    embed = torch.randn(B, d, generator=g) + z @ torch.randn(r, d, generator=g)
+    c = np.corrcoef(embed.numpy().T, z.numpy().T)[:d, d:]  # (d, r)
+    expected = (c**2).mean(axis=0).sum()
+    assert np.isclose(decorrelation_loss(embed, z).item(), expected, rtol=1e-4)
+    # and not the other reductions
+    assert not np.isclose(expected, (c**2).mean())
+    assert not np.isclose(expected, (c**2).sum(axis=0).mean())
 
 
 def test_decorrelation_detects_a_concept_in_the_embedding():

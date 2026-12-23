@@ -18,11 +18,14 @@
 #   3 discovery (scripts/caption_prompts.sh, FILTER=wordnet)        ~5 min
 #   4 training + test evaluation (scripts/train_confirmed.sh)       ~10 min / ~2 h
 #
-#   BACKBONE   resnet18 (default) | resnet50 | vit_b_16.  Every step uses it:
-#              the errors come from that backbone's ERM, so its captions and
-#              discovered pair are its own.  Wall times scale with it.
-#   LAMBDA     decorrelation weight (default: the main table's, 15 for wb
-#              resnet50, else 10)
+#   BACKBONE   resnet18 (default) | resnet50 | vit_b_16, or for wb one of the
+#              backbone experiment's (swin_t, convnext_tiny, efficientnet_b0,
+#              dinov2_vitb14; scripts/submit_wb_backbones.sh runs them with 5
+#              seeds).  Every step uses it: the errors come from that
+#              backbone's ERM, so its captions and discovered pair are its own.
+#              Wall times scale with it.
+#   LAMBDA     decorrelation weight (default 10 for every backbone; Waterbirds
+#              ResNet-50 used 15 before, in folders ending _l15)
 #   VOCAB_SRC  captions (default; best on CelebA) | builtin (skips step 2;
 #              the built-in phrase list, about as good on Waterbirds)
 #   CELEBA_EVAL_ATTRS  CelebA: true attributes scored besides Male (default
@@ -46,15 +49,17 @@ VOCAB_SRC=${VOCAB_SRC:-captions}
 BACKBONE=${BACKBONE:-resnet18}
 TAG=${DATASET}_${BACKBONE}
 case $TAG in   # wall times: ERM / training with the CLIP loss (as scripts/submit_main.sh)
-    wb_resnet18)     T_ERM=04:00:00; T_CLIP=06:00:00; LAM=10 ;;
-    wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00; LAM=15 ;;
-    wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00; LAM=10 ;;
-    celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00; LAM=10 ;;
-    celeba_resnet50) T_ERM=08:00:00; T_CLIP=12:00:00; LAM=10 ;;
-    celeba_vit_b_16) T_ERM=08:00:00; T_CLIP=12:00:00; LAM=10 ;;
-    *) echo "BACKBONE must be resnet18, resnet50 or vit_b_16" >&2; exit 1 ;;
+    wb_resnet18)     T_ERM=04:00:00; T_CLIP=06:00:00 ;;
+    wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00 ;;
+    wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00 ;;
+    celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00 ;;
+    celeba_resnet50) T_ERM=08:00:00; T_CLIP=12:00:00 ;;
+    celeba_vit_b_16) T_ERM=08:00:00; T_CLIP=12:00:00 ;;
+    wb_swin_t | wb_convnext_tiny | wb_efficientnet_b0 | wb_dinov2_vitb14 | wb_clip_vit_b16)
+                     T_ERM=04:00:00; T_CLIP=04:00:00 ;;
+    *) echo "no wall times for $TAG (see clip_debias/models.py for the backbones)" >&2; exit 1 ;;
 esac
-LAMBDA=${LAMBDA:-$LAM}
+LAMBDA=${LAMBDA:-10}   # every backbone (Waterbirds ResNet-50 used 15 before)
 EXPORT="ALL,DATASET=$DATASET,BACKBONE=$BACKBONE"
 TRAIN_ENV="ALL,DATASET=$DATASET,BACKBONE=$BACKBONE,LAMBDA=$LAMBDA"
 if [ "$DATASET" = celeba ]; then

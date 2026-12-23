@@ -18,6 +18,17 @@ once on the login node after a `git pull`, before array jobs.
 | `ablate_components.sh` | component ablation on the discovered pair (no decorrelation / no reweighting / no whitening), 3 seeds each; read with `summarize_ablation.py` |
 | `eval_8group.sh` | CelebA: score finished runs over 8 (Blond, Male, Young) groups |
 
+## Waterbirds backbone experiment
+
+DOVE on Swin-T, ConvNeXt-T, EfficientNet-B0 and DINOv2 ViT-B/14 (backbones in
+`clip_debias/models.py`, `BACKBONE_SPECS`), λ 10 for every backbone, seeds 42
+123 456 789 1011.
+
+| Script | Purpose |
+|---|---|
+| `submit_wb_backbones.sh` (login node) | `PARTS=backbones`: ERM, DOVE hand-written, DOVE automatic (own ERM → captions → discovery), GroupDRO on CLIP pseudo-groups per backbone; `PARTS=r50`: ResNet-50 hand-written and automatic at λ 10 (replacing λ 15); `PARTS=sweep`: λ 5 / 20 on `SWEEP_BACKBONES` (default Swin-T, DINOv2); `DRY_RUN=1` prints the jobs |
+| `summarize_wb_backbones.py` | per backbone and arm, every λ: test WGA / accuracy, mean ± sample sd |
+
 ## Main tables (baselines)
 
 | Script | Purpose |

@@ -54,7 +54,7 @@ from clip_debias.clip_oracle import CLIPOracle, embed_dataset, zeroshot_concept_
 from clip_debias.config import DebiasingConfig, get_concept_prompts
 from clip_debias.data import build_dataloaders
 from clip_debias.evaluate import extract_features, run_evaluation, worst_group_accuracy
-from clip_debias.models import build_model
+from clip_debias.models import BACKBONES, build_model
 from clip_debias.results_io import append_result
 from clip_debias.waterbirds_data import build_waterbirds_dataloaders
 
@@ -106,9 +106,7 @@ def parse_args():
         choices=["auto", "celeba", "waterbirds"],
         help="auto: waterbirds if 'waterbirds' is in the path, else celeba",
     )
-    legacy.add_argument(
-        "--backbone", default="resnet18", choices=["resnet18", "resnet50", "vit_b_16"]
-    )
+    legacy.add_argument("--backbone", default="resnet18", choices=BACKBONES)
     legacy.add_argument("--target_attr", default="Attractive")
     legacy.add_argument("--concept_attr", default="Male")
     return parser.parse_args()

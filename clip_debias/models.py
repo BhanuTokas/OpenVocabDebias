@@ -7,6 +7,8 @@ ProjectionHead   : small MLP mapping E(x) → CLIP embedding space
 DebiasedClassifier : backbone + classifier head + projection head
 """
 
+from typing import Callable, Dict, NamedTuple
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -36,34 +38,138 @@ class ProjectionHead(nn.Module):
         return F.normalize(z, dim=-1)  # unit-norm for cosine arithmetic
 
 
-# ── Backbone helpers ──────────────────────────────────────────────────────────
+# ── Backbones ─────────────────────────────────────────────────────────────────
+#
+# Every backbone is a module whose forward returns logits, plus two submodule
+# paths: `hook`, whose output is E(x), and `head`, the final nn.Linear, whose
+# input is exactly E(x) (last_layer.py retrains it on E(x); the test checks
+# logits == head(embed)).  All of them take the data pipeline's ImageNet-
+# normalised 224px input, which is what their pretrained weights expect; a
+# backbone trained with other statistics (CLIP) renormalises inside.
 
 
-def _build_resnet18(num_classes: int, pretrained: bool = True):
-    """ResNet-18 with the final FC replaced for num_classes."""
-    weights = models.ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
-    backbone = models.resnet18(weights=weights)
-    embed_dim = backbone.fc.in_features  # 512
-    backbone.fc = nn.Linear(embed_dim, num_classes)
-    return backbone, embed_dim
+class _PooledEncoder(nn.Module):
+    """A Hugging Face vision transformer as a classifier:
+    fc(pool(encoder(x).pooler_output)), where pooler_output is the final
+    LayerNorm's CLS token and `pool` is an identity the embedding hook uses."""
+
+    def __init__(self, encoder: nn.Module, embed_dim: int, input_norm=None):
+        super().__init__()
+        self.input_norm = input_norm
+        self.encoder = encoder
+        self.pool = nn.Identity()
+        self.fc = nn.Linear(embed_dim, 2)  # replaced in build_backbone
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.input_norm is not None:
+            x = self.input_norm(x)
+        return self.fc(self.pool(self.encoder(pixel_values=x).pooler_output))
 
 
-def _build_resnet50(num_classes: int, pretrained: bool = True):
-    """ResNet-50 with the final FC replaced for num_classes."""
-    weights = models.ResNet50_Weights.IMAGENET1K_V2 if pretrained else None
-    backbone = models.resnet50(weights=weights)
-    embed_dim = backbone.fc.in_features  # 2048
-    backbone.fc = nn.Linear(embed_dim, num_classes)
-    return backbone, embed_dim
+def _torchvision(fn, weights):
+    return lambda pretrained: fn(weights=weights if pretrained else None)
 
 
-def _build_vit_b16(num_classes: int, pretrained: bool = True):
-    """ViT-B/16 with the head replaced for num_classes."""
-    weights = models.ViT_B_16_Weights.IMAGENET1K_V1 if pretrained else None
-    backbone = models.vit_b_16(weights=weights)
-    embed_dim = backbone.heads.head.in_features  # 768
-    backbone.heads.head = nn.Linear(embed_dim, num_classes)
-    return backbone, embed_dim
+def _dinov2_vitb14(pretrained: bool) -> nn.Module:
+    """DINOv2 ViT-B/14 (facebook/dinov2-base, 768-d CLS).  At 224px it sees
+    16x16 patches; the position embeddings (trained at 518px) are interpolated
+    by the model.  Same ImageNet mean/std as the data pipeline."""
+    from transformers import Dinov2Config, Dinov2Model
+
+    enc = (
+        Dinov2Model.from_pretrained("facebook/dinov2-base")
+        if pretrained
+        else Dinov2Model(Dinov2Config())  # the ViT-B/14 defaults
+    )
+    return _PooledEncoder(enc, enc.config.hidden_size)
+
+
+def _clip_vit_b16(pretrained: bool) -> nn.Module:
+    """Optional, not in the experiments: the image tower of CLIP ViT-B/16
+    (openai/clip-vit-base-patch16, 768-d CLS before the joint projection),
+    fine-tuned like the others.  Inputs are renormalised to CLIP's statistics."""
+    from transformers import CLIPVisionConfig, CLIPVisionModel
+
+    from .clip_preprocess import RenormalizeForCLIP
+
+    enc = (
+        CLIPVisionModel.from_pretrained("openai/clip-vit-base-patch16")
+        if pretrained
+        else CLIPVisionModel(CLIPVisionConfig(patch_size=16))
+    )
+    return _PooledEncoder(enc, enc.config.hidden_size, RenormalizeForCLIP())
+
+
+class BackboneSpec(NamedTuple):
+    build: Callable[[bool], nn.Module]  # pretrained -> module returning logits
+    hook: str  # submodule whose output is E(x)
+    head: str  # submodule path of the final nn.Linear (input E(x))
+    embed_dim: int
+
+
+BACKBONE_SPECS: Dict[str, BackboneSpec] = {
+    "resnet18": BackboneSpec(
+        _torchvision(models.resnet18, models.ResNet18_Weights.IMAGENET1K_V1),
+        "avgpool",
+        "fc",
+        512,
+    ),
+    "resnet50": BackboneSpec(
+        _torchvision(models.resnet50, models.ResNet50_Weights.IMAGENET1K_V2),
+        "avgpool",
+        "fc",
+        2048,
+    ),
+    # encoder.ln is the LayerNorm after the blocks, applied to the full sequence
+    # (B, 197, 768); the head reads its CLS token
+    "vit_b_16": BackboneSpec(
+        _torchvision(models.vit_b_16, models.ViT_B_16_Weights.IMAGENET1K_V1),
+        "encoder.ln",
+        "heads.head",
+        768,
+    ),
+    # features -> norm -> permute -> avgpool -> flatten -> head
+    "swin_t": BackboneSpec(
+        _torchvision(models.swin_t, models.Swin_T_Weights.IMAGENET1K_V1),
+        "flatten",
+        "head",
+        768,
+    ),
+    # classifier = LayerNorm2d, Flatten, Linear: E(x) is after the LayerNorm
+    "convnext_tiny": BackboneSpec(
+        _torchvision(models.convnext_tiny, models.ConvNeXt_Tiny_Weights.IMAGENET1K_V1),
+        "classifier.1",
+        "classifier.2",
+        768,
+    ),
+    # avgpool -> flatten -> classifier = Dropout(0.2), Linear
+    "efficientnet_b0": BackboneSpec(
+        _torchvision(
+            models.efficientnet_b0, models.EfficientNet_B0_Weights.IMAGENET1K_V1
+        ),
+        "avgpool",
+        "classifier.1",
+        1280,
+    ),
+    "dinov2_vitb14": BackboneSpec(_dinov2_vitb14, "pool", "fc", 768),
+    "clip_vit_b16": BackboneSpec(_clip_vit_b16, "pool", "fc", 768),
+}
+BACKBONES = tuple(BACKBONE_SPECS)
+
+
+def build_backbone(name: str, num_classes: int, pretrained: bool = True):
+    """(backbone, spec): the named backbone with its final linear replaced by a
+    fresh nn.Linear(embed_dim, num_classes)."""
+    if name not in BACKBONE_SPECS:
+        raise ValueError(f"Unsupported backbone {name!r}. Choose one of {BACKBONES}.")
+    spec = BACKBONE_SPECS[name]
+    backbone = spec.build(pretrained)
+    parent, _, attr = spec.head.rpartition(".")
+    owner = backbone.get_submodule(parent) if parent else backbone
+    old = getattr(owner, attr)
+    assert isinstance(old, nn.Linear) and old.in_features == spec.embed_dim
+    setattr(owner, attr, nn.Linear(spec.embed_dim, num_classes))
+    return backbone, spec
 
 
 # ── Main model ────────────────────────────────────────────────────────────────
@@ -89,31 +195,12 @@ class DebiasedClassifier(nn.Module):
     def __init__(self, backbone_name: str, num_classes: int, cfg):
         super().__init__()
 
-        if backbone_name == "resnet18":
-            self.backbone, embed_dim = _build_resnet18(num_classes, cfg.pretrained)
-            # Hook target: avgpool output  (B, 512, 1, 1) → flattened to (B, 512)
-            self._hook_layer = self.backbone.avgpool
-        elif backbone_name == "resnet50":
-            self.backbone, embed_dim = _build_resnet50(num_classes, cfg.pretrained)
-            # Hook target: avgpool output  (B, 2048, 1, 1) → flattened to (B, 2048)
-            self._hook_layer = self.backbone.avgpool
-        elif backbone_name == "vit_b_16":
-            self.backbone, embed_dim = _build_vit_b16(num_classes, cfg.pretrained)
-            # Hook target: ln (the LayerNorm after the transformer blocks, before
-            # the head).  torchvision's encoder returns a plain tensor of shape
-            # (B, num_patches+1, D); ln is applied to the full sequence and then
-            # the CLS token (index 0) is selected by the head.  Hooking ln gives
-            # us the full sequence as a plain tensor — no HuggingFace output
-            # objects involved.
-            self._hook_layer = self.backbone.encoder.ln
-        else:
-            raise ValueError(
-                f"Unsupported backbone '{backbone_name}'. "
-                "Choose 'resnet18', 'resnet50', or 'vit_b_16'."
-            )
+        self.backbone, spec = build_backbone(backbone_name, num_classes, cfg.pretrained)
+        self._head_path = spec.head
+        self._hook_layer = self.backbone.get_submodule(spec.hook)
 
         self.proj_head = ProjectionHead(
-            in_dim=embed_dim,
+            in_dim=spec.embed_dim,
             hidden_dim=cfg.proj_hidden_dim,
             out_dim=cfg.proj_out_dim,
         )
@@ -124,26 +211,25 @@ class DebiasedClassifier(nn.Module):
     # ── Hook ──────────────────────────────────────────────────────────────────
 
     def _save_embed(self, module, input, output):
-        """Forward hook: store penultimate activations.
+        """Forward hook: store penultimate activations as (B, D).
 
-        Both hooked layers (ResNet avgpool and ViT encoder.ln) return plain
-        tensors — no HuggingFace output objects involved.
-        ResNet avgpool : (B, C, 1, 1) — flatten to (B, C)
-        ViT encoder.ln : (B, num_patches+1, D) — take CLS token at index 0
+        (B, C, 1, 1) pooled maps (ResNet / EfficientNet avgpool) are flattened;
+        (B, 1 + patches, D) token sequences (torchvision ViT encoder.ln) give
+        the CLS token; (B, D) features (Swin / ConvNeXt flatten, the HF
+        encoders' pool) are kept as they are.  Cloned, because EfficientNet's
+        head applies dropout in place to a view of its avgpool output.
         """
         if output.dim() == 4:
-            # ResNet avgpool: (B, C, 1, 1) -> (B, C)
             self._embed = output.flatten(1).clone()
-        else:
-            # ViT encoder.ln: (B, num_patches+1, D) -> CLS token (B, D)
+        elif output.dim() == 3:
             self._embed = output[:, 0].clone()
+        else:
+            self._embed = output.clone()
 
     @property
     def head(self) -> nn.Linear:
-        """The final linear classifier (ResNet fc, ViT heads.head)."""
-        if hasattr(self.backbone, "fc"):
-            return self.backbone.fc
-        return self.backbone.heads.head
+        """The final linear classifier, whose input is E(x)."""
+        return self.backbone.get_submodule(self._head_path)
 
     def remove_hooks(self):
         """Call this if the model is no longer needed to free resources."""

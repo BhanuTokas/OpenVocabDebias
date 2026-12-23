@@ -61,7 +61,7 @@ from clip_debias.discovery import (
 )
 from clip_debias.data import build_dataloaders
 from clip_debias.evaluate import run_evaluation
-from clip_debias.models import build_model
+from clip_debias.models import BACKBONES, build_model
 from clip_debias.results_io import append_result
 from clip_debias.baselines import (
     add_baseline_args,
@@ -113,7 +113,7 @@ def parse_args():
     parser.add_argument(
         "--backbone",
         default="resnet18",
-        choices=["resnet18", "resnet50", "vit_b_16"],
+        choices=BACKBONES,
     )
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch_size", type=int, default=64)

@@ -56,7 +56,7 @@ from clip_debias.config import (
     repulse_only_config,
 )
 from clip_debias.evaluate import run_evaluation
-from clip_debias.models import build_model
+from clip_debias.models import BACKBONES, build_model
 from clip_debias.results_io import append_result
 from clip_debias.discovery import (
     check_direction_flags,
@@ -234,7 +234,7 @@ def parse_args():
     parser.add_argument(
         "--backbone",
         default="resnet18",
-        choices=["resnet18", "resnet50", "vit_b_16"],
+        choices=BACKBONES,  # clip_debias/models.py: BACKBONE_SPECS
     )
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch_size", type=int, default=64)

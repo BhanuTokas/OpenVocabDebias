@@ -81,13 +81,20 @@ for DATASET in $DATASETS; do
     JTT_LRS="1e-5 1e-6"; BAM_AUXS="5 50"
     for BACKBONE in $BACKBONES; do
         TAG=${DATASET}_${BACKBONE}
+        # λ 10 for every backbone (Waterbirds ResNet-50 was 15 before; its ours_l15
+        # runs stay as they are, the λ 10 runs go to ours_l10)
+        LAMBDA=10
         case $TAG in   # wall times: ERM-cost / with the CLIP loss
-            wb_resnet18)     T_ERM=04:00:00; T_CLIP=06:00:00; LAMBDA=10 ;;
-            wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=15 ;;
-            celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00; LAMBDA=10 ;;
-            celeba_resnet50) T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=10 ;;
-            wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00; LAMBDA=10 ;;  # λ not tuned
-            celeba_vit_b_16) T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=10 ;;
+            wb_resnet18)     T_ERM=04:00:00; T_CLIP=06:00:00 ;;
+            wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00 ;;
+            celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00 ;;
+            celeba_resnet50) T_ERM=08:00:00; T_CLIP=12:00:00 ;;
+            wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00 ;;
+            celeba_vit_b_16) T_ERM=08:00:00; T_CLIP=12:00:00 ;;
+            # the backbone experiment (scripts/submit_wb_backbones.sh); WB runs
+            # take 6-15 min on an A100
+            wb_swin_t | wb_convnext_tiny | wb_efficientnet_b0 | wb_dinov2_vitb14 | wb_clip_vit_b16)
+                             T_ERM=04:00:00; T_CLIP=04:00:00 ;;
             *) echo "no wall times for $TAG" >&2; exit 1 ;;
         esac
         if [ "$PHASE" = extend ]; then

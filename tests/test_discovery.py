@@ -296,22 +296,53 @@ def test_remove_class_direction_needs_binary_labels():
         )
 
 
-def test_vit_head_and_embed():
-    """ViT-B/16: the classifier is heads.head (not fc); embed is the CLS token."""
+EMBED_DIMS = {
+    "resnet18": 512,
+    "resnet50": 2048,
+    "vit_b_16": 768,
+    "swin_t": 768,
+    "convnext_tiny": 768,
+    "efficientnet_b0": 1280,
+    "dinov2_vitb14": 768,
+    "clip_vit_b16": 768,
+}
+
+
+def test_every_backbone_has_an_expected_dim():
+    from clip_debias.models import BACKBONES
+
+    assert set(BACKBONES) == set(EMBED_DIMS)
+
+
+@pytest.mark.parametrize("name", list(EMBED_DIMS))
+def test_backbone_head_and_embed(name):
+    """For every backbone (random init, offline): the head is a fresh
+    nn.Linear(embed_dim, 2), embed is (B, embed_dim), and the logits are the
+    head applied to embed (last_layer.py retrains the head on embed)."""
     from types import SimpleNamespace
 
     import torch
 
     from clip_debias.models import DebiasedClassifier
 
+    torch.manual_seed(0)
+    dim = EMBED_DIMS[name]
     cfg = SimpleNamespace(pretrained=False, proj_hidden_dim=32, proj_out_dim=16)
-    for name, dim in (("resnet18", 512), ("vit_b_16", 768)):
-        m = DebiasedClassifier(name, 2, cfg).eval()
-        assert m.head.in_features == dim and m.head.out_features == 2
-        with torch.no_grad():
-            out = m(torch.randn(2, 3, 224, 224))
-        assert out["logits"].shape == (2, 2) and out["embed"].shape == (2, dim)
-        # the logits are the head applied to embed
-        torch.testing.assert_close(
-            out["logits"], m.head(out["embed"]), atol=1e-4, rtol=1e-4
-        )
+    m = DebiasedClassifier(name, 2, cfg).eval()
+    assert m.head.in_features == dim and m.head.out_features == 2
+    # Without a bias the logits are E(x) Wᵀ alone; compared relative to their
+    # scale, since some random-init backbones give tiny features (EfficientNet
+    # ~1e-14), where an absolute tolerance would pass anything.
+    with torch.no_grad():
+        m.head.bias.zero_()
+        out = m(torch.randn(2, 3, 224, 224))
+    e, logits = out["embed"], out["logits"]
+    assert logits.shape == (2, 2) and e.shape == (2, dim)
+    assert out["proj"].shape == (2, 16)
+    scale = logits.abs().max().item()
+    assert scale > 0
+    torch.testing.assert_close(
+        logits, e @ m.head.weight.T, rtol=1e-4, atol=1e-5 * scale
+    )
+    # the two samples get different features (the hook does not read a constant)
+    assert (e[0] - e[1]).abs().max() > 1e-3 * e.abs().max()

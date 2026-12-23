@@ -15,7 +15,9 @@
 # same recipe as everywhere else: whitened repulse λ (LAMBDA, default 10) +
 # grw_pseudo, one seed per array task.
 #
-# BACKBONE  resnet18 (default) | resnet50 | vit_b_16.  Other than resnet18, runs
+# BACKBONE  resnet18 (default) | resnet50 | vit_b_16, or any of clip_debias/models.py
+#          (the wb backbone experiment: swin_t, convnext_tiny, efficientnet_b0,
+#          dinov2_vitb14; scripts/submit_wb_backbones.sh).  Other than resnet18, runs
 #          get _<BACKBONE> in their folder name unless the PROMPTS file name
 #          already carries it (discovery files from that backbone do; the suffix keeps
 #          DIR_CONCEPTS runs apart too).  LAMBDA other than 10 adds _l<LAMBDA>.

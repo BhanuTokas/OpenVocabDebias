@@ -17,7 +17,8 @@
 #
 #   DATASET   wb (sentences prompts, k=3) | celeba (Blond_Hair, Male, k=9,
 #             10 epochs, batch 128)
-#   BACKBONE  resnet18 | resnet50 | vit_b_16
+#   BACKBONE  resnet18 | resnet50 | vit_b_16, or (wb, scripts/submit_wb_backbones.sh)
+#             swin_t | convnext_tiny | efficientnet_b0 | dinov2_vitb14 (clip_debias/models.py)
 #   METHOD    erm         ERM (also JTT stage 1 and the DFR / AFR features)
 #             grw         CLIP pseudo-group reweighting (ablation)
 #             ours        whitened decorrelation λ (LAMBDA) + pseudo-group reweighting

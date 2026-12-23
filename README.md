@@ -53,9 +53,13 @@ It submits four dependent jobs, skipping any whose output exists: ERM (seed
 evaluation for seeds 42 123 456. `VOCAB_SRC=builtin` skips the captioning and
 uses the built-in phrase list (as good on Waterbirds, a little worse on CelebA).
 `BACKBONE=resnet50` or `BACKBONE=vit_b_16` runs the same recipe on another
-backbone (its own ERM errors, captions and discovered pair; λ defaults to the
-main table's, 15 for Waterbirds ResNet-50). ViT-B/16 uses the
-ResNet learning rate (AdamW 1e-4) and λ 10, both untuned. The SLURM header in
+backbone (its own ERM errors, captions and discovered pair). λ is 10 for every
+backbone; the Waterbirds ResNet-50 rows below are still the earlier λ 15 runs,
+which `scripts/submit_wb_backbones.sh` (`PARTS=r50`) reruns at λ 10. ViT-B/16
+uses the ResNet learning rate (AdamW 1e-4), untuned. On Waterbirds,
+`swin_t`, `convnext_tiny`, `efficientnet_b0` and `dinov2_vitb14` work too: the
+backbone experiment (`scripts/submit_wb_backbones.sh`, [docs/scripts.md](docs/scripts.md))
+runs all four with 5 seeds. The SLURM header in
 `scripts/*.sh` is for ASU Sol (`-p public -G a100:1`); change it for another
 cluster.
 
@@ -98,7 +102,7 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 |---|---|---|---|
 | ResNet-50 ERM | .823 | .541 | |
 | ResNet-50 hand-written prompts (5 seeds) | .892 ± .017 | .859 ± .030 | |
-| **ResNet-50 automatic** (WB λ 15; 5 seeds) | **.883 ± .016** | **.873 ± .036** | .807 ± .005 (3 seeds) |
+| **ResNet-50 automatic** (WB λ 15, to be rerun at λ 10; 5 seeds) | **.883 ± .016** | **.873 ± .036** | .807 ± .005 (3 seeds) |
 | ViT-B/16 ERM | .738 | .563 | |
 | ViT-B/16 hand-written prompts (λ 10; WB 5 seeds) | .871 ± .017 | .883 ± .006 | |
 | **ViT-B/16 automatic** (λ 10; WB 5 seeds) | **.842 ± .041** | **.891 ± .019** | |
