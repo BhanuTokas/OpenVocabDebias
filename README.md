@@ -97,16 +97,17 @@ Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
 | | Waterbirds | CelebA, 4 groups | CelebA, 8 groups |
 |---|---|---|---|
 | ResNet-50 ERM | .823 | .541 | |
-| ResNet-50 hand-written prompts (main tables) | .900 | .869 | |
-| **ResNet-50 automatic** (WB λ 15) | **.891 ± .005** | **.888 ± .010** | **.807 ± .005** |
-| ViT-B/16 ERM | .738 | .528 (1 seed) | |
+| ResNet-50 hand-written prompts (5 seeds) | .892 ± .017 | .859 ± .030 | |
+| **ResNet-50 automatic** (WB λ 15; 5 seeds) | **.883 ± .016** | **.873 ± .036** | .807 ± .005 (3 seeds) |
+| ViT-B/16 ERM | .738 | .563 | |
 | ViT-B/16 hand-written prompts (λ 10; WB 5 seeds) | .871 ± .017 | .883 ± .006 | |
 | **ViT-B/16 automatic** (λ 10; WB 5 seeds) | **.842 ± .041** | **.891 ± .019** | |
 
 Automatic minus hand-written prompts, paired by seed: no gap on CelebA (-.001 /
-+.020 / +.009 on R18 / R50 / ViT), but slightly lower on Waterbirds on every
-backbone (-.020 / -.009 / -.029). No single Waterbirds gap is significant; over
-all 13 pairs it is -.021 (t = -2.4), so a small real cost there is likely. The
++.015 / +.009 on R18 / R50 / ViT; over all 13 pairs +.007, t = 1.0), but slightly
+lower on Waterbirds on every backbone (-.020 / -.008 / -.029). No single
+Waterbirds gap is significant; over all 15 pairs it is -.019 (t = -2.6), so a
+small real cost there is likely. The
 discovered pair itself is stable: ERM seeds 42, 123 and 456 name nearly the same
 Waterbirds phrases. Naming the
 direction in words clearly helps on Waterbirds, where the raw direction is only
