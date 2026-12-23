@@ -265,7 +265,7 @@ def main():
     elif args.method == "dfr":
         pred, params = dfr(xv, yv, gv, A, B, xt, rng)
     else:
-        fc = model.backbone.fc
+        fc = model.head
         pred, params = afr(
             xv,
             yv,

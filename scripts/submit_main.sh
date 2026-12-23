@@ -19,7 +19,8 @@
 #                 eval "$(python scripts/summarize_main.py --select)"
 #                 BAM is skipped for a tag without BAM_AUX_<tag>
 #
-# DATASETS (default "wb celeba"), BACKBONES (default "resnet18 resnet50"),
+# DATASETS (default "wb celeba"), BACKBONES (default "resnet18 resnet50";
+# vit_b_16 also works, e.g. BACKBONES=vit_b_16 PHASE=grid),
 # CELEBA_ROOT (needed for celeba), ROOT (default main), DRY_RUN=1 to print only.
 # Methods and outputs: scripts/main_run.sh and scripts/main_posthoc.sh.
 set -euo pipefail
@@ -60,6 +61,16 @@ sub() {  # sub <time> <dependency or -> VAR=value... -- script ; prints the job 
     fi
 }
 
+have() {  # have <method dir>: every seed already trained and evaluated (FORCE=1: no)
+    local s
+    [ "${FORCE:-0}" = 1 ] && return 1
+    for s in $SEEDS; do
+        grep -qs best_pseudo_wga.pt "results_${ROOT}/$TAG/$1/seed_$s/eval_summary.csv" || return 1
+        compgen -G "checkpoints_${ROOT}/$TAG/$1/*/seed_$s/*/best_pseudo_wga.pt" >/dev/null || return 1
+    done
+    echo "  $1: all seeds done, skipped (FORCE=1 to retrain)" >&2
+}
+
 for DATASET in $DATASETS; do
     if [ "$DATASET" = celeba ]; then
         : "${CELEBA_ROOT:?set CELEBA_ROOT for celeba}"
@@ -74,7 +85,10 @@ for DATASET in $DATASETS; do
             wb_resnet18)     T_ERM=04:00:00; T_CLIP=06:00:00; LAMBDA=10 ;;
             wb_resnet50)     T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=15 ;;
             celeba_resnet18) T_ERM=10:00:00; T_CLIP=16:00:00; LAMBDA=10 ;;
-            celeba_resnet50) T_ERM=24:00:00; T_CLIP=48:00:00; LAMBDA=10 ;;
+            celeba_resnet50) T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=10 ;;
+            wb_vit_b_16)     T_ERM=12:00:00; T_CLIP=16:00:00; LAMBDA=10 ;;  # λ not tuned
+            celeba_vit_b_16) T_ERM=08:00:00; T_CLIP=12:00:00; LAMBDA=10 ;;
+            *) echo "no wall times for $TAG" >&2; exit 1 ;;
         esac
         if [ "$PHASE" = extend ]; then
             v=JTT_LR_$TAG; JTT_LRS=${!v:?set $v}
@@ -101,9 +115,11 @@ for DATASET in $DATASETS; do
             continue
         fi
         if [ "$PHASE" != fix ]; then
-            J_ERM=$(sub "$T_ERM" - "${C[@]}" METHOD=erm -- scripts/main_run.sh)
-            J_GRW=$(sub "$T_ERM" - "${C[@]}" METHOD=grw -- scripts/main_run.sh)
-            J_OURS=$(sub "$T_CLIP" - "${C[@]}" METHOD=ours LAMBDA=$LAMBDA -- scripts/main_run.sh)
+            J_ERM=-
+            have erm || J_ERM=$(sub "$T_ERM" - "${C[@]}" METHOD=erm -- scripts/main_run.sh)
+            have grw || J_GRW=$(sub "$T_ERM" - "${C[@]}" METHOD=grw -- scripts/main_run.sh)
+            have "ours_l$LAMBDA" ||
+                J_OURS=$(sub "$T_CLIP" - "${C[@]}" METHOD=ours LAMBDA=$LAMBDA -- scripts/main_run.sh)
             sub 04:00:00 "$J_ERM" "${C[@]}" METHOD=last_layer -- scripts/main_posthoc.sh >/dev/null
         fi
         if [ "$PHASE" != fix ] || [ "$DATASET" = celeba ]; then

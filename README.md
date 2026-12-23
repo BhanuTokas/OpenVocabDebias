@@ -52,24 +52,66 @@ It submits four dependent jobs, skipping any whose output exists: ERM (seed
 42), BLIP-2 captions of train images, discovery, then training + test
 evaluation for seeds 42 123 456. `VOCAB_SRC=builtin` skips the captioning and
 uses the built-in phrase list (as good on Waterbirds, a little worse on CelebA).
-The SLURM header in `scripts/*.sh` is for ASU Sol (`-p public -G a100:1`);
-change it for another cluster.
+`BACKBONE=resnet50` or `BACKBONE=vit_b_16` runs the same recipe on another
+backbone (its own ERM errors, captions and discovered pair; λ defaults to the
+main table's, 15 for Waterbirds ResNet-50). ViT-B/16 uses the
+ResNet learning rate (AdamW 1e-4) and λ 10, both untuned. The SLURM header in
+`scripts/*.sh` is for ASU Sol (`-p public -G a100:1`); change it for another
+cluster.
 
 Results (worst-group accuracy on test at `best_pseudo_wga.pt`, mean ± sample
-sd over seeds 42 123 456):
+sd; seeds 42 123 456, or also 789 1011 where 5 seeds is said):
 
 | | Waterbirds | CelebA, 4 groups (Blond × Male) | CelebA, 8 groups (× Young) |
 |---|---|---|---|
 | ERM | .687 | .587 | |
-| Hand-written prompts (ours, main tables) | .852 ± .032 | .875 ± .017 | .791 ± .016 |
-| **Automatic: captions + WordNet** | **.835 ± .035** | **.889 ± .010** | **.795 ± .029** |
+| Hand-written prompts (ours), 5 seeds | .853 ± .023 | .870 ± .028 | .791 ± .016 (3 seeds) |
+| **Automatic: captions + WordNet**, 5 seeds | **.834 ± .016** | **.869 ± .020** | .794 ± .033 (3 seeds) |
 | Automatic: built-in list + WordNet | .829 ± .022 | | |
 | Automatic, cosine naming instead | .800 ± .030 | .843 ± .031 | .778 ± .070 |
 | Automatic, direction only (no words) | .734 ± .011 | .830 ± .059 | .716 ± .084 |
 
-Automatic discovery matches hand-written prompts within seed noise. Naming the
-direction in words is what makes it work: the raw direction mixes the bias
-with the class (details in [docs/discovery.md](docs/discovery.md)).
+The automatic row averages two runs each of seeds 42 123 456, trained with the
+same discovered pair: the two 3-seed means were .835 and .825 on Waterbirds, .889 and .860 on CelebA, and one
+CelebA seed moved by .078. Training is not deterministic (AMP), so do not read
+much into gaps of a few hundredths between 3-seed means.
+
+Component ablation (`scripts/ablate_components.sh`, same pair; "full" is the
+second run; paired t over 3 seeds, significant above 4.3):
+
+| | Waterbirds | CelebA, 4 groups |
+|---|---|---|
+| full recipe | .825 ± .027 | .860 ± .037 |
+| no decorrelation | .747 ± .012 (t -4.7) | .819 ± .056 (t -1.1) |
+| no reweighting | .554 ± .086 (t -6.5) | .517 ± .071 (t -5.5) |
+| no whitening (raw CLIP scores) | .832 ± .028 (t 0.2) | .852 ± .031 (t -0.4) |
+
+Reweighting matters most, decorrelation adds to it, and whitening has no
+measurable effect. λ on Waterbirds (1 / 5 / 10 / 20 / 50): .804 / .832 / .825 /
+.856 / .839, flat within seed noise from 5 to 50. λ 10 was fixed, not tuned: the
+label-free criterion (val pseudo-group WGA: .760 / .779 / .772 / .812 / .813)
+favours 20 to 50.
+
+Other backbones (automatic: captions + WordNet, `BACKBONE=...`; same columns):
+
+| | Waterbirds | CelebA, 4 groups | CelebA, 8 groups |
+|---|---|---|---|
+| ResNet-50 ERM | .823 | .541 | |
+| ResNet-50 hand-written prompts (5 seeds) | .892 ± .017 | .859 ± .030 | |
+| **ResNet-50 automatic** (WB λ 15; 5 seeds) | **.883 ± .016** | **.873 ± .036** | .807 ± .005 (3 seeds) |
+| ViT-B/16 ERM | .738 | .563 | |
+| ViT-B/16 hand-written prompts (λ 10; WB 5 seeds) | .871 ± .017 | .883 ± .006 | |
+| **ViT-B/16 automatic** (λ 10; WB 5 seeds) | **.842 ± .041** | **.891 ± .019** | |
+
+Automatic minus hand-written prompts, paired by seed: no gap on CelebA (-.001 /
++.015 / +.009 on R18 / R50 / ViT; over all 13 pairs +.007, t = 1.0), but slightly
+lower on Waterbirds on every backbone (-.020 / -.008 / -.029). No single
+Waterbirds gap is significant; over all 15 pairs it is -.019 (t = -2.6), so a
+small real cost there is likely. The
+discovered pair itself is stable: ERM seeds 42, 123 and 456 name nearly the same
+Waterbirds phrases. Naming the
+direction in words clearly helps on Waterbirds, where the raw direction is only
+partly aligned with the bias; on CelebA the gain is within seed noise (details in [docs/discovery.md](docs/discovery.md)).
 
 ### Without SLURM
 

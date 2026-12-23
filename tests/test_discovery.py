@@ -294,3 +294,24 @@ def test_remove_class_direction_needs_binary_labels():
         remove_class_direction(
             F.normalize(torch.randn(1, 4), dim=-1), v, np.zeros(10, int)
         )
+
+
+def test_vit_head_and_embed():
+    """ViT-B/16: the classifier is heads.head (not fc); embed is the CLS token."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from clip_debias.models import DebiasedClassifier
+
+    cfg = SimpleNamespace(pretrained=False, proj_hidden_dim=32, proj_out_dim=16)
+    for name, dim in (("resnet18", 512), ("vit_b_16", 768)):
+        m = DebiasedClassifier(name, 2, cfg).eval()
+        assert m.head.in_features == dim and m.head.out_features == 2
+        with torch.no_grad():
+            out = m(torch.randn(2, 3, 224, 224))
+        assert out["logits"].shape == (2, 2) and out["embed"].shape == (2, dim)
+        # the logits are the head applied to embed
+        torch.testing.assert_close(
+            out["logits"], m.head(out["embed"]), atol=1e-4, rtol=1e-4
+        )

@@ -138,6 +138,13 @@ class DebiasedClassifier(nn.Module):
             # ViT encoder.ln: (B, num_patches+1, D) -> CLS token (B, D)
             self._embed = output[:, 0].clone()
 
+    @property
+    def head(self) -> nn.Linear:
+        """The final linear classifier (ResNet fc, ViT heads.head)."""
+        if hasattr(self.backbone, "fc"):
+            return self.backbone.fc
+        return self.backbone.heads.head
+
     def remove_hooks(self):
         """Call this if the model is no longer needed to free resources."""
         self._hook_handle.remove()
