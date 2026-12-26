@@ -52,7 +52,13 @@ T_TRAIN=04:00:00
 mkdir -p logs
 if [ "${DRY_RUN:-0}" != 1 ]; then
     echo "syncing the uv environment once on the login node (array tasks share it)"
+    # The jobs' uv settings: with any other (e.g. under conda), the .venv built
+    # here does not match theirs and every task rebuilds it at once on NFS
+    # (Stale file handle).
+    export PYTHONNOUSERSITE=1 UV_PYTHON_PREFERENCE=only-managed
     uv sync --locked
+    # anything the jobs' `uv run` would still change happens here, once
+    uv run --locked python -c "import torch, sys; print(sys.executable, 'torch', torch.__version__)"
 fi
 
 sub() {  # sub <time> <dependency or -> <seeds or -> VAR=value... -- script: prints the job id

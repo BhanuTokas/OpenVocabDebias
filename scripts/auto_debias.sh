@@ -71,7 +71,10 @@ elif [ "$DATASET" != wb ]; then
 fi
 mkdir -p logs
 echo "syncing the uv environment once on the login node (array tasks share it)"
+# the jobs' uv settings, or every task rebuilds .venv at once (Stale file handle)
+export PYTHONNOUSERSITE=1 UV_PYTHON_PREFERENCE=only-managed
 uv sync --locked
+uv run --locked python -c "import torch, sys; print(sys.executable, 'torch', torch.__version__)"
 
 after() { [ -n "$1" ] && echo "--dependency=afterok:$1" || true; }
 
