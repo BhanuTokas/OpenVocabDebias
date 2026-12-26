@@ -21,6 +21,8 @@
 #          DIR_CONCEPTS runs apart too).  LAMBDA other than 10 adds _l<LAMBDA>.
 #          Pass a matching --time: ResNet-50 / ViT CelebA runs need far more
 #          than 14 h (scripts/auto_debias.sh sets it).
+# WD       optional weight decay (default: config's 1e-4), e.g. 0.1 as in B2T's
+#          GroupDRO for CelebA; adds _wd<WD> to the folder name.
 #
 # Recommended (automatic discovery, scripts/auto_debias.sh does this):
 #   PROMPTS=results_captions/<tag>/captions_<tag>_ep1_seed42_wordnet_most.json,
@@ -103,8 +105,11 @@ BACKBONE=${BACKBONE:-resnet18}
 LAMBDA=${LAMBDA:-10}
 case $STEM in *_${BACKBONE}_*) ;; *) [ "$BACKBONE" = resnet18 ] || STEM=${STEM}_${BACKBONE} ;; esac
 [ "$LAMBDA" = 10 ] || STEM=${STEM}_l${LAMBDA}
+WDARG=()
+if [ -n "${WD:-}" ]; then WDARG=(--weight_decay "$WD"); STEM=${STEM}_wd${WD}; fi
 RECIPE=(--runs repulse_only --repulse whitened --lambda_repulse "$LAMBDA" --group_reweight pseudo
-        --backbone "$BACKBONE" --no_lambda_schedules --seeds "$SEED" "${CONCEPTS[@]}" "${DECOR[@]}")
+        --backbone "$BACKBONE" --no_lambda_schedules --seeds "$SEED" "${CONCEPTS[@]}" "${DECOR[@]}"
+        "${WDARG[@]}")
 
 RUN="uv run --locked python"
 $RUN -c "import numpy, torch, sys; print(sys.executable); print('numpy', numpy.__version__); print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"

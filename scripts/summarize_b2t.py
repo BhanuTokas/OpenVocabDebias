@@ -50,6 +50,11 @@ def main():
         )
         runs = [load(d.format(tag)) for d in full]
         print(line("DOVE automatic (newest run)", next((r for r in runs if r), {})))
+        # the same with strong weight decay (train_confirmed.sh WD=...)
+        wd_dir = full[0].format(tag).replace("_most", f"_most_wd{wd}")
+        wd_runs = load(wd_dir)
+        if wd_runs:
+            print(line(f"DOVE automatic, wd {wd}", wd_runs))
 
 
 if __name__ == "__main__":
