@@ -58,6 +58,7 @@ def main():
         arms = [
             ("ERM", f"{main_dir}/erm"),
             ("GroupDRO, CLIP pseudo-groups", f"{main_dir}/dro_pseudo"),
+            ("GroupDRO, pseudo-groups, wd 1.0", f"{main_dir}/dro_pseudo_wd1.0"),
         ]
         arms += [
             (f"DOVE hand-written, λ {lam:g}", d)

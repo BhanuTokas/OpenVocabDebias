@@ -12,11 +12,13 @@
 # PARTS (default "backbones r50 sweep"):
 #   backbones  BACKBONES (default: swin_t convnext_tiny efficientnet_b0 dinov2_vitb14;
 #              clip_vit_b16 is defined in clip_debias/models.py but not run unless
-#              added here), each with the arms in ARMS (default "erm hand auto dro"):
+#              added here), each with the arms in ARMS (default "erm hand auto dro dro_wd"):
 #                erm   ERM                                  main_run.sh METHOD=erm
 #                hand  DOVE, hand-written sentence prompts  main_run.sh METHOD=ours LAMBDA=10
 #                dro   GroupDRO on CLIP pseudo-groups (of the hand-written sentence
 #                      prompts, as in the main table)       main_run.sh METHOD=dro_pseudo
+#                dro_wd  the same with weight decay DRO_WD (default 1.0, the
+#                      GroupDRO paper's Waterbirds value)   METHOD=dro_pseudo_wd WD=1.0
 #                auto  DOVE, automatic: the backbone's own ERM (seed 42, epoch_01.pt)
 #                      -> BLIP-2 captions -> discovery (WordNet class-word filter,
 #                      class with the most errors accepted) -> train_confirmed.sh LAMBDA=10
@@ -31,7 +33,7 @@
 #   SEEDS  default 42 123 456 789 1011 (the Waterbirds main-table seeds), for every part
 #
 # Results (summary: python scripts/summarize_wb_backbones.py):
-#   results_main/wb_<backbone>/{erm,dro_pseudo,ours_l<λ>}/seed_*/eval_summary.csv
+#   results_main/wb_<backbone>/{erm,dro_pseudo,dro_pseudo_wd<WD>,ours_l<λ>}/seed_*/eval_summary.csv
 #   results_waterbirds/confirmed_captions_wb_<backbone>_ep1_seed42_wordnet_most[_l<λ>]/seed_*/
 #   discovered pairs: results_captions/wb_<backbone>/captions_wb_<backbone>_ep1_seed42_wordnet_most.json
 set -euo pipefail
@@ -41,7 +43,8 @@ if [ ! -f scripts/main_run.sh ] || [ ! -f discover_biases.py ]; then
 fi
 PARTS=${PARTS:-backbones r50 sweep}
 BACKBONES=${BACKBONES:-swin_t convnext_tiny efficientnet_b0 dinov2_vitb14}
-ARMS=${ARMS:-erm hand auto dro}
+ARMS=${ARMS:-erm hand auto dro dro_wd}
+DRO_WD=${DRO_WD:-1.0}
 SEEDS=${SEEDS:-42 123 456 789 1011}
 LAMBDA=10
 SWEEP_BACKBONES=${SWEEP_BACKBONES:-swin_t dinov2_vitb14}
@@ -159,6 +162,8 @@ if has "$PARTS" backbones; then
         has "$ARMS" erm && J_ERM=$(main_arm "$BB" erm METHOD=erm)
         has "$ARMS" hand && main_arm "$BB" "ours_l$LAMBDA" METHOD=ours LAMBDA=$LAMBDA >/dev/null
         has "$ARMS" dro && main_arm "$BB" dro_pseudo METHOD=dro_pseudo >/dev/null
+        has "$ARMS" dro_wd &&
+            main_arm "$BB" "dro_pseudo_wd$DRO_WD" METHOD=dro_pseudo_wd WD="$DRO_WD" >/dev/null
         if has "$ARMS" auto; then
             discovery "$BB" "$J_ERM"
             auto_train "$BB" "$LAMBDA" "${DISCOVERY[$BB]}"

@@ -26,7 +26,7 @@ DOVE on Swin-T, ConvNeXt-T, EfficientNet-B0 and DINOv2 ViT-B/14 (backbones in
 
 | Script | Purpose |
 |---|---|
-| `submit_wb_backbones.sh` (login node) | `PARTS=backbones`: ERM, DOVE hand-written, DOVE automatic (own ERM → captions → discovery), GroupDRO on CLIP pseudo-groups per backbone; `PARTS=r50`: ResNet-50 hand-written and automatic at λ 10 (replacing λ 15); `PARTS=sweep`: λ 5 / 20 on `SWEEP_BACKBONES` (default Swin-T, DINOv2); `DRY_RUN=1` prints the jobs |
+| `submit_wb_backbones.sh` (login node) | `PARTS=backbones`: ERM, DOVE hand-written, DOVE automatic (own ERM → captions → discovery), GroupDRO on CLIP pseudo-groups, plain and with weight decay 1.0 (`dro_wd`), per backbone; `PARTS=r50`: ResNet-50 hand-written and automatic at λ 10 (replacing λ 15); `PARTS=sweep`: λ 5 / 20 on `SWEEP_BACKBONES` (default Swin-T, DINOv2); `DRY_RUN=1` prints the jobs |
 | `summarize_wb_backbones.py` | per backbone and arm, every λ: test WGA / accuracy, mean ± sample sd |
 | `prune_epoch_checkpoints.py` | frees disk: deletes `epoch_XX.pt` of finished runs (those with `best_pseudo_wga.pt`) after writing `val_history.json`; dry run without `--apply`. `train_confirmed.sh` runs it after each evaluated seed; for older runs, e.g. `checkpoints_waterbirds/confirmed_* checkpoints/confirmed_*` |
 
