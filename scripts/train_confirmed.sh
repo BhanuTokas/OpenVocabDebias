@@ -141,3 +141,11 @@ else
     echo "DATASET must be wb or celeba" >&2
     exit 1
 fi
+
+# Evaluated (set -e stops before this otherwise): keep best*.pt and the per-epoch
+# val metrics (val_history.json, as scripts/main_run.sh), drop the epoch
+# checkpoints, ~10 per run with optimizer state.  Nothing reads them later; left
+# in place they filled /data/hkerner (278 GB by 2026-12-27).
+$RUN scripts/prune_epoch_checkpoints.py "$CKPT_DIR"/*/seed_"$SEED" --apply
+LAST=$(ls -d "$CKPT_DIR"/*/seed_"$SEED"/*/ | tail -1)
+[ -f "${LAST}val_history.json" ] && cp "${LAST}val_history.json" "$RESULTS_DIR/"
