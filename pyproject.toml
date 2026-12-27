@@ -20,6 +20,8 @@ dependencies = [
     "protobuf>=7.36.2",
     "open-clip-torch>=3.3.0",
     "yake==0.4.8",
+    "bitsandbytes>=0.45.0",  # SaMyNa: its captioner in 8 bit
+    "umap-learn>=0.5.7",  # DISC: per-class environments
 ]
 
 [tool.uv]

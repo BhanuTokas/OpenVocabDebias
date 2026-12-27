@@ -40,6 +40,23 @@ and the optimiser, epochs and label-free checkpoint selection of the main tables
 | `b2t_train.sh` | `VARIANT=auto` (keywords as found), `wordnet` (after DOVE's class-word filter) or `paper` (the groups the authors chose by hand); trainers GroupDRO, GroupDRO with strong weight decay, DOVE's; 3 seeds each |
 | `summarize_b2t.py` | keywords, how well they label the true bias, WGA next to DOVE |
 
+Two more naming baselines, trained only with DOVE's training (λ 10, whitened
+decorrelation + pseudo-group reweighting), so that only the discovery step
+differs from DOVE automatic. Like B2T and DOVE, their discovery uses class labels
+and the ERM's predictions only, never group labels.
+
+- **SaMyNa** (Ciranni et al., arXiv 2408.09570; `clip_debias/samyna.py`). As in the paper: the ERM epoch with the most confident train errors, 10 medoids and 10 confident errors per class, LLaVA-NeXT 34B captions (8 bit) with the paper's prompt, frequent words, MiniLM scores above 0.2. The ERM is the repo's (the paper trains its own). Variants: `auto` (keywords as found), `wordnet` (after DOVE's class-word filter), `paper` (the keywords the paper reports).
+- **DISC** (Wu et al., ICML 2023; `clip_debias/disc.py`). The discovery step of the official code, run on the main ERM: CAVs of DISC's 224-concept bank, a counterfactual relevance filter, per-class environments (UMAP + GMM) and the concept sensitivity, summed over 10 draws. The top 3 concepts per class are the names. Categories: DISC's for Waterbirds (color, texture, nature), all six for CelebA, which DISC never ran. Variants: `auto`, `wordnet`.
+
+| Script | Purpose |
+|---|---|
+| `submit_naming.sh` (login node) | discovery, then DOVE training on every variant, WB and CelebA, seeds 42 123 456; `DRY_RUN=1` prints the jobs |
+| `samyna_discover.sh` | retrains the ERM keeping every epoch (SaMyNa picks one), then `samyna_discover.py` → `results_samyna/<tag>/prompts_*.json` |
+| `disc_concept_bank.sh` (login node) | downloads DISC's concept bank (Google Drive) to `CONCEPT_BANK`, e.g. on /scratch |
+| `disc_discover.sh` | `disc_discover.py` → `results_disc/<tag>/prompts_*.json` |
+| `naming_train.sh` | DOVE (or `TRAINER=dro`) on one method's variant, 3 seeds |
+| `summarize_naming.py` | names, how well they label the true bias, WGA and the paired difference from DOVE automatic; B2T's DOVE rows too |
+
 ## Discovery analyses
 
 | Script | Purpose |
