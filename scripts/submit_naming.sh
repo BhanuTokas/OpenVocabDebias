@@ -25,7 +25,7 @@ if [ "${DRY_RUN:-0}" != 1 ]; then
     uv run --locked python -c "import torch, sys; print(sys.executable, 'torch', torch.__version__)"
 fi
 
-sub() {  # sub <time> <dependency or -> VAR=value... -- script [sbatch args]: prints the job id
+sub() {  # sub <time> <dependency or -> VAR=value... -- [sbatch options] script: prints the job id
     local time=$1 dep=$2
     shift 2
     local exports="ALL"
@@ -80,7 +80,7 @@ for DATASET in $DATASETS; do
                 echo "   $V: all seeds done"
                 continue
             fi
-            j=$(sub "$T_TRAIN" "$J" "${C[@]}" METHOD="$METHOD" VARIANT="$V" -- scripts/naming_train.sh --array=0-2)
+            j=$(sub "$T_TRAIN" "$J" "${C[@]}" METHOD="$METHOD" VARIANT="$V" -- --array=0-2 scripts/naming_train.sh)
             echo "   $V: job $j (seeds 42 123 456)"
         done
     done

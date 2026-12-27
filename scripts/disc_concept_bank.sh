@@ -17,11 +17,19 @@ for pair in "texture 1EX0MP39xvUaYprCIReuTQWVZPj7xsops" \
             "exclude_texture 1h-9uS7kDjDZSbbZc90da3lzMjPpwLj_g"; do
     set -- $pair
     zip=synthetic_concepts_$1.zip
+    if [ -f ".unpacked_$1" ]; then  # a rerun (e.g. after a Drive quota error) skips it
+        echo "$1: already unpacked"
+        continue
+    fi
     if [ ! -f "$zip" ]; then
+        # Drive answers "Too many users have viewed or downloaded this file
+        # recently" for up to a day: rerun later, or download $2 in a browser
+        # and put it here as $zip
         uvx gdown "$2" -O "$zip"
     fi
     du -h "$zip"
     unzip -q -n "$zip"
+    touch ".unpacked_$1"
     rm -f "$zip"
 done
 echo "concept folders found: $(find . -maxdepth 3 -type d -name positives | wc -l)"
