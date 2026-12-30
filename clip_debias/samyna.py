@@ -93,7 +93,10 @@ def k_medoids(
     rng = np.random.default_rng(seed)
     sub = np.sort(rng.choice(n, max_points, replace=False)) if n > max_points else None
     xs = x if sub is None else x[sub]
-    dist = np.sqrt(((xs[:, None, :] - xs[None, :, :]) ** 2).sum(-1))
+    # |a|² + |b|² − 2a·b: only the (n, n) matrix, not the (n, n, d) differences
+    # (65 GB for 4000 CelebA features, which ran out of memory)
+    sq = (xs**2).sum(1)
+    dist = np.sqrt(np.clip(sq[:, None] + sq[None, :] - 2.0 * xs @ xs.T, 0.0, None))
     med = [int(rng.integers(len(xs)))]
     for _ in range(1, k):  # k-means++ seeding on the distances
         d2 = dist[:, med].min(1) ** 2

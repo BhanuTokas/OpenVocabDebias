@@ -33,6 +33,20 @@ def test_k_medoids_one_per_cluster_and_members():
     assert len(set(sub.tolist())) == 3 and sub.max() < len(x)
 
 
+def test_k_medoids_large_input_in_little_memory():
+    """4000 points of 512 features (the CelebA cap): the broadcast distance
+    computation needed ~65 GB; the Gram form needs the 4000 x 4000 matrix."""
+    import tracemalloc
+
+    x = np.random.default_rng(0).standard_normal((6000, 512)).astype(np.float32)
+    tracemalloc.start()
+    med = samyna.k_medoids(x, 10, seed=0, max_points=4000, n_iter=2)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(set(med.tolist())) == 10 and med.max() < len(x)
+    assert peak < 2e9  # bytes
+
+
 def test_select_samples_misclassified_as_the_class_by_margin():
     feats = np.arange(10, dtype=float)[:, None]
     y = np.array([0, 0, 0, 0, 1, 1, 1, 1, 1, 1])
