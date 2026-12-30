@@ -13,7 +13,13 @@ import math
 import os
 import statistics as st
 
-ABLATIONS = ["no_decorrelation", "no_reweighting", "no_whitening"]
+ABLATIONS = [
+    "no_decorrelation",
+    "no_reweighting",
+    "no_whitening",
+    "dro_only",
+    "decor_dro",
+]
 STEM = "confirmed_captions_{}_ep1_seed42_wordnet"
 FULL = {
     "wb_resnet18": ["results_waterbirds/" + STEM + "_most"],

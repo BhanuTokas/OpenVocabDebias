@@ -6,18 +6,23 @@
 #SBATCH -c 8
 #SBATCH --mem=32G
 #SBATCH --time=14:00:00
-#SBATCH --array=0-8
+#SBATCH --array=0-14
 #SBATCH --output=logs/%x_%A_%a.out
 #SBATCH --error=logs/%x_%A_%a.err
 
 # Component ablation (paper Q2): the automatic recipe of scripts/train_confirmed.sh
 # with one training component removed, the discovered pair fixed.  ResNet-18,
-# 3 ablations x 3 seeds = array 0-8:
-#   0-2  no_decorrelation  pseudo-group reweighting only
-#   3-5  no_reweighting    whitened decorrelation (lambda 10) only
-#   6-8  no_whitening      decorrelation from centred raw CLIP scores instead of
-#                          whitened ones (--repulse raw), + reweighting.  The loss
-#                          is a squared correlation, so lambda 10 stays comparable
+# 5 variants x 3 seeds = array 0-14:
+#   0-2   no_decorrelation  pseudo-group reweighting only
+#   3-5   no_reweighting    whitened decorrelation (lambda 10) only
+#   6-8   no_whitening      decorrelation from centred raw CLIP scores instead of
+#                           whitened ones (--repulse raw), + reweighting.  The loss
+#                           is a squared correlation, so lambda 10 stays comparable
+#   9-11  dro_only          GroupDRO on the pseudo-groups instead of reweighting,
+#                           no decorrelation
+#   12-14 decor_dro         whitened decorrelation (lambda 10) + GroupDRO instead
+#                           of reweighting
+#   (9-14 and the first rows: reweighting vs GroupDRO, with and without decorrelation)
 # within each, seeds 42 123 456.  Everything else (checkpoint selection by
 # best_pseudo_wga.pt, evaluation) is as in train_confirmed.sh; the full recipe's
 # runs there are the reference.
@@ -33,6 +38,7 @@
 #   sbatch --time=01:00:00 --export=ALL,DATASET=wb scripts/ablate_components.sh
 #   sbatch --export=ALL,DATASET=celeba,CELEBA_ROOT=/data/hkerner/Datasets/CelebA \
 #       scripts/ablate_components.sh
+# (--array=9-14 for the GroupDRO variants only; finished seeds are skipped anyway)
 
 module purge
 export PATH="$HOME/.local/bin:$PATH"   # uv
@@ -46,7 +52,7 @@ if [ ! -f discover_biases.py ]; then
     exit 1
 fi
 : "${DATASET:?set DATASET=wb or DATASET=celeba}"
-ABLATIONS=(no_decorrelation no_reweighting no_whitening)
+ABLATIONS=(no_decorrelation no_reweighting no_whitening dro_only decor_dro)
 SEEDS=(42 123 456)
 ABLATION=${ABLATIONS[$((SLURM_ARRAY_TASK_ID / 3))]}
 SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID % 3))]}
@@ -69,6 +75,9 @@ case $ABLATION in
     no_reweighting)   ARGS=(--runs repulse_only --repulse whitened --lambda_repulse 10) ;;
     no_whitening)     ARGS=(--runs repulse_only --repulse raw --lambda_repulse 10
                             --group_reweight pseudo) ;;
+    dro_only)         ARGS=(--runs erm --group_dro pseudo) ;;
+    decor_dro)        ARGS=(--runs repulse_only --repulse whitened --lambda_repulse 10
+                            --group_dro pseudo) ;;
 esac
 CKPT_DIR=./checkpoints_ablation/$TAG/$ABLATION
 RESULTS_DIR=./results_ablation/$TAG/$ABLATION/seed_$SEED
