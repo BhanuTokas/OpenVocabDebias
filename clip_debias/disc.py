@@ -99,6 +99,26 @@ def concept_dirs(root: str, names: Sequence[str]) -> Dict[str, str]:
     return out
 
 
+def concept_images(folder: str, n: int) -> Tuple[List[str], List[str]]:
+    """The first n images of a positives/ folder (sorted) that decode, and the
+    ones skipped because they do not (the downloaded bank has truncated
+    files; decoding one stops a DataLoader)."""
+    from PIL import Image
+
+    good, bad = [], []
+    for f in sorted(os.listdir(folder)):
+        if len(good) >= n:
+            break
+        path = os.path.join(folder, f)
+        try:
+            with Image.open(path) as im:
+                im.load()
+            good.append(path)
+        except Exception:  # truncated, empty or not an image
+            bad.append(path)
+    return good, bad
+
+
 # ── CAVs ─────────────────────────────────────────────────────────────────────
 
 

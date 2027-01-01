@@ -136,10 +136,21 @@ def main():
         print(f"  {len(missing)} concepts not in {args.concept_bank}: {missing}")
     if len(dirs) < 2:
         raise SystemExit(f"no concept bank under {args.concept_bank}")
-    feats = {}
+    feats, skipped = {}, {}
     for n, d in dirs.items():
-        files = sorted(os.listdir(d))[: args.n_concept_imgs]
-        feats[n] = embed_files(model, [os.path.join(d, f) for f in files], args)
+        files, bad = disc.concept_images(d, args.n_concept_imgs)
+        if bad:
+            skipped[n] = [os.path.basename(b) for b in bad]
+        if len(files) < 2:
+            print(f"  {n}: fewer than 2 readable images, left out")
+            continue
+        feats[n] = embed_files(model, files, args)
+    if skipped:
+        print(
+            f"  skipped {sum(map(len, skipped.values()))} unreadable concept images "
+            f"in {len(skipped)} concepts: "
+            + ", ".join(f"{n} {len(b)}" for n, b in skipped.items())
+        )
     bank, val_acc = disc.learn_cavs(feats, args.c_svm, args.seed)
     print(
         f"  {len(bank.names)} CAVs ({', '.join(cats)}), held-out accuracy "
@@ -214,6 +225,7 @@ def main():
                 categories=cats,
                 n_concepts=len(bank.names),
                 missing=missing,
+                skipped_images=skipped,
                 cav_val_acc=val_acc,
                 relevant={
                     str(c): dict(zip(ns, pr.tolist())) for c, (ns, pr) in rel.items()

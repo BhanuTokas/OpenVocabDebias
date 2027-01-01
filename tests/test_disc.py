@@ -28,6 +28,18 @@ def test_concept_dirs_one_level_down(tmp_path):
     assert set(found) == {"stripes", "forest", "bamboo"}
 
 
+def test_concept_images_skip_truncated(tmp_path):
+    from PIL import Image
+
+    for i in range(4):
+        Image.new("RGB", (32, 32), (i * 40, 0, 0)).save(tmp_path / f"{i:03d}.png")
+    data = (tmp_path / "001.png").read_bytes()
+    (tmp_path / "001.png").write_bytes(data[: len(data) // 2])  # truncated
+    good, bad = disc.concept_images(str(tmp_path), 3)
+    assert [os.path.basename(p) for p in good] == ["000.png", "002.png", "003.png"]
+    assert [os.path.basename(p) for p in bad] == ["001.png"]
+
+
 def _bank(seed=0, d=4, n=3, per=50):
     rng = np.random.default_rng(seed)
     feats = {
